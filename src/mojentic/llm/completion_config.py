@@ -62,6 +62,7 @@ class CompletionConfig(BaseModel):
         Disabled, Enabled, Low, Medium, High or XHigh. None leaves effort unspecified.
         Ollama sends exact booleans/levels; oMLX sends enable_thinking or reasoning_effort.
         OpenAI sends "none" for Disabled and the level names unchanged, and rejects Enabled.
+        Anthropic sends thinking for Disabled and Enabled, and output_config.effort for levels.
         The provider decides what each model supports.
     reasoning_profile : ReasoningProfile | None
         Explicit caller-selected capabilities. Unsupported efforts/history raise ValueError
@@ -69,6 +70,9 @@ class CompletionConfig(BaseModel):
     retain_reasoning : bool
         Opt in to completed native assistant reasoning in broker tool history. Default False.
         oMLX also requests chat_template_kwargs.preserve_thinking; server settings may override it.
+        With the OpenAI Responses API, a ChatSession also keeps each whole turn, native items
+        included, for later turns. Inside one tool loop those items are always sent back.
+        The OpenAI Chat Completions API and Anthropic reject it.
     max_tool_iterations : int
         Maximum number of tool-call recursion steps allowed before raising
         MaxToolIterationsExceededError. Defaults to 10.

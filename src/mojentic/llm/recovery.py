@@ -610,6 +610,10 @@ class _Attempt(BaseModel):
                             isinstance(block, dict) and bool(block.get("text"))
                             for block in blocks
                         ),
+                        "observed_reasoning": any(
+                            isinstance(block, dict) and bool(block.get("thinking"))
+                            for block in blocks
+                        ),
                     }
                 )
             return

@@ -1,15 +1,21 @@
 import asyncio
 
-import structlog
 from anthropic import Anthropic, transform_schema
+from anthropic.types import Message
 
 from mojentic.llm.completion_config import CompletionConfig
 from mojentic.llm.gateways import cloud_recovery
 from mojentic.llm.gateways.anthropic_messages_adapter import adapt_messages_to_anthropic
 from mojentic.llm.gateways.anthropic_model_registry import max_output_tokens
 from mojentic.llm.gateways.llm_gateway import LLMGateway
-from mojentic.llm.gateways.models import LLMGatewayResponse, LLMToolCall, MessageRole
+from mojentic.llm.gateways.models import (
+    LLMGatewayResponse,
+    LLMMessage,
+    LLMToolCall,
+    MessageRole,
+)
 from mojentic.llm.gateways.recovery_capabilities import completion_capabilities
+from mojentic.llm.reasoning import ReasoningEffort
 from mojentic.llm.recovery import (
     Capabilities,
     LengthTerminationError,
@@ -17,13 +23,16 @@ from mojentic.llm.recovery import (
     RecoveryPolicy,
 )
 
-logger = structlog.get_logger()
-
 _ANTHROPIC_VERSION = "2023-06-01"
 
 
 class AnthropicGateway(LLMGateway):
     """Anthropic completion with optional owned HTTP recovery.
+
+    The reasoning effort is sent natively: Disabled and Enabled as ``thinking``, the
+    levels as ``output_config.effort``. Anthropic decides what each model supports, and
+    an HTTP 400 is the provider's error. A reasoning profile, ``retain_reasoning`` and
+    messages that carry ``thinking`` raise ``ValueError`` before a request.
 
     Parameters
     ----------
@@ -97,7 +106,7 @@ class AnthropicGateway(LLMGateway):
         }
         payload.update(_request_controls(args))
         if args.get("object_model") is not None:
-            payload["output_config"] = {
+            payload["output_config"] = payload.get("output_config", {}) | {
                 "format": {
                     "type": "json_schema",
                     "schema": transform_schema(args["object_model"]),
@@ -107,17 +116,17 @@ class AnthropicGateway(LLMGateway):
 
     @staticmethod
     def _decode_recovery(frame: object, args: dict) -> LLMGatewayResponse:
-        from anthropic.types import Message
-
         object_model = args.get("object_model")
         response = Message.model_validate(frame)
         if object_model is not None and response.stop_reason == "max_tokens":
             raise LengthTerminationError("completion length limit reached")
-        if not response.content or response.content[0].type != "text":
+        text = _joined(response, "text")
+        if text is None:
             raise ValueError("expected ordinary text completion")
         return LLMGatewayResponse(
-            content=response.content[0].text,
-            object=object_model.model_validate_json(response.content[0].text)
+            content=text,
+            thinking=_joined(response, "thinking") or None,
+            object=object_model.model_validate_json(text)
             if object_model is not None
             else None,
             usage=response.usage.model_dump(),
@@ -158,14 +167,6 @@ class AnthropicGateway(LLMGateway):
             return asyncio.run(self.complete_with_recovery(**args))
 
         messages = args.get("messages")
-        config = args.get("config", None)
-
-        if config and config.reasoning_effort is not None:
-            logger.warning(
-                "Anthropic gateway does not yet support reasoning_effort parameter",
-                reasoning_effort=config.reasoning_effort,
-            )
-
         system_messages = [m for m in messages if m.role == MessageRole.System]
         history = [
             m for m in messages if m.role in {MessageRole.User, MessageRole.Assistant}
@@ -195,7 +196,8 @@ class AnthropicGateway(LLMGateway):
         tool_calls: list[LLMToolCall] = []
 
         return LLMGatewayResponse(
-            content=response.content[0].text,
+            content=_joined(response, "text"),
+            thinking=_joined(response, "thinking") or None,
             object=object,
             tool_calls=tool_calls,
             usage=response.usage.model_dump() if response.usage is not None else None,
@@ -214,6 +216,32 @@ class AnthropicGateway(LLMGateway):
         )
 
 
+def _joined(response: Message, kind: str) -> str | None:
+    """Join the blocks of one kind. A reply can start with a thinking block."""
+    blocks = [block for block in response.content if block.type == kind]
+    return "".join(getattr(block, kind) for block in blocks) if blocks else None
+
+
+def _reasoning_controls(config: CompletionConfig, messages: list[LLMMessage]) -> dict:
+    """Translate the effort, and reject what this gateway cannot send to Anthropic."""
+    if (
+        config.reasoning_profile is not None
+        or config.retain_reasoning
+        or any(message.thinking is not None for message in messages)
+    ):
+        raise ValueError(
+            "Anthropic gateway does not support reasoning profiles "
+            "or native reasoning history"
+        )
+    if config.reasoning_effort is None:
+        return {}
+    if config.reasoning_effort == ReasoningEffort.Disabled:
+        return {"thinking": {"type": "disabled"}}
+    if config.reasoning_effort == ReasoningEffort.Enabled:
+        return {"thinking": {"type": "adaptive"}}
+    return {"output_config": {"effort": config.reasoning_effort.value}}
+
+
 def _request_controls(args: dict) -> dict:
     config = args.get("config") or CompletionConfig(
         **{
@@ -229,4 +257,4 @@ def _request_controls(args: dict) -> dict:
     }
     if config.max_tokens is None:
         controls["max_tokens"] = max_output_tokens(args["model"])
-    return controls
+    return controls | _reasoning_controls(config, args["messages"])
