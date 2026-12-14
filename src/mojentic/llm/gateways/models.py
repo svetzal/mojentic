@@ -1,7 +1,7 @@
 from enum import Enum
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from mojentic.llm.recovery import RecoveryReport
 
@@ -64,6 +64,31 @@ class LLMToolCall(BaseModel):
     arguments: dict[str, Any]
 
 
+class NativeItems(BaseModel):
+    """
+    A provider's own record of one assistant turn, kept so that it can be sent back.
+
+    The items are opaque. They can hold encrypted reasoning that only the provider can
+    read, so the default formatting omits them. Send them back unchanged and in order.
+
+    Attributes
+    ----------
+    api : str
+        The API that returned the items. Only the gateway for that API sends them.
+        Every other gateway uses the message's ``content`` and ``tool_calls``.
+    model : str
+        The model that the request named.
+    items : list[dict[str, Any]]
+        The list that the provider returned.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    api: str
+    model: str
+    items: list[dict[str, Any]] = Field(repr=False)
+
+
 class LLMMessage(BaseModel):
     """
     A message to be sent to the LLM. These would accumulate during a chat session with an LLM.
@@ -84,6 +109,10 @@ class LLMMessage(BaseModel):
         Local image paths, HTTP(S) URLs or data URIs to include with the message.
         OpenAI passes URLs and data URIs through without reading a file.
         Note: You must use an image-capable model to process images.
+    native_items : Optional[NativeItems]
+        The provider's own record of this assistant message. It takes the place of
+        ``content`` and ``tool_calls`` in the next request, so set it to None when you
+        edit the message.
     """
 
     role: MessageRole = MessageRole.User
@@ -92,6 +121,7 @@ class LLMMessage(BaseModel):
     object: BaseModel | None = None
     tool_calls: list[LLMToolCall] | None = None
     image_paths: list[str] | None = None
+    native_items: NativeItems | None = None
 
 
 class LLMGatewayResponse(BaseModel):
@@ -108,6 +138,8 @@ class LLMGatewayResponse(BaseModel):
         List of requested tool calls from the LLM.
     thinking : Optional[str]
         Model thinking/reasoning trace (populated by some providers).
+    native_items : Optional[NativeItems]
+        The provider's own record of the reply, to copy to the assistant message.
     """
 
     content: str | dict[str, str] | None = Field(
@@ -124,6 +156,7 @@ class LLMGatewayResponse(BaseModel):
     model: str | None = None
     finish_reason: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
+    native_items: NativeItems | None = None
     recovery_report: RecoveryReport | None = Field(
         default=None, exclude=True, repr=False
     )

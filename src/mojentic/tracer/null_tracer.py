@@ -43,6 +43,7 @@ class NullTracer:
         tools: list[dict] | None = None,
         source: Any = None,
         correlation_id: str | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> None:
         """
         Do nothing implementation of record_llm_call.
@@ -61,6 +62,8 @@ class NullTracer:
             The source of the event.
         correlation_id : str, optional
             UUID string that is copied from cause-to-affect for tracing events.
+        metadata : Dict[str, Any], optional
+            Request metadata, such as the provider API.
         """
         # Do nothing
 

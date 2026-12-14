@@ -39,7 +39,9 @@ class DescribeLintBoundaries:
             }
         ).encode()
         with scripted_http([(200, {}, response)]) as (host, requests):
-            gateway = OpenAIGateway(api_key="test-key", base_url=host)
+            gateway = OpenAIGateway(
+                api_key="test-key", base_url=host, api="chat_completions"
+            )
 
             with pytest.raises(TypeError, match="validator programming defect"):
                 gateway.complete(

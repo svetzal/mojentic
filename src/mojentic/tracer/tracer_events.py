@@ -57,6 +57,9 @@ class LLMCallTracerEvent(TracerEvent):
     tools: list[dict] | None = Field(
         None, description="The tools available to the LLM, if any"
     )
+    metadata: dict[str, Any] | None = Field(
+        None, description="Request metadata, such as the provider API under 'api'"
+    )
 
     def printable_summary(self) -> str:
         """Return a formatted summary of the LLM call event."""

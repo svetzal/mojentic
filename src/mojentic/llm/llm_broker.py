@@ -4,13 +4,14 @@ import json
 import time
 import uuid
 import warnings
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from contextlib import ExitStack
 
 import structlog
 from pydantic import BaseModel
 
 from mojentic.llm.completion_config import CompletionConfig
+from mojentic.llm.completion_errors import incomplete_completion
 from mojentic.llm.gateways.llm_gateway import LLMGateway
 from mojentic.llm.gateways.models import (
     LLMGatewayResponse,
@@ -18,8 +19,9 @@ from mojentic.llm.gateways.models import (
     LLMToolCall,
     MessageRole,
 )
-from mojentic.llm.gateways.ollama import OllamaGateway
+from mojentic.llm.gateways.ollama import OllamaGateway, StreamingResponse
 from mojentic.llm.gateways.stream_events import (
+    CompletionMetadata,
     StreamContent,
     StreamError,
     StreamErrorReason,
@@ -149,25 +151,49 @@ class LLMBroker:
         ------
         MaxToolIterationsExceededError
             If tool calls exceed config.max_tool_iterations.
+        IncompleteCompletionError
+            If the OpenAI Responses API refused the reply or cut it off.
         """
-        # Handle config vs individual kwargs
-        if config is not None and any(
-            param is not None for param in [temperature, num_ctx, max_tokens]
-        ):
-            warnings.warn(
-                "Both config and individual kwargs provided. Using config and ignoring kwargs. "
-                "Individual kwargs are deprecated, use config=CompletionConfig(...) instead.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-        elif config is None:
-            # Build config from individual kwargs
-            config = CompletionConfig(
-                temperature=temperature,
-                num_ctx=num_ctx,
-                max_tokens=max_tokens,
-            )
+        config = _resolve_config(config, temperature, num_ctx, max_tokens)
+        return self.generate_turn(messages, tools, config, correlation_id).content
 
+    def generate_turn(
+        self,
+        messages: list[LLMMessage],
+        tools=None,
+        config: CompletionConfig | None = None,
+        correlation_id: str | None = None,
+    ) -> LLMGatewayResponse:
+        """
+        Run the tool loop as ``generate`` does, and return the whole last response.
+
+        Use this to keep the last reply's ``native_items`` for a later request. The
+        messages of each tool round are added to ``messages``. The last reply is not.
+
+        Parameters
+        ----------
+        messages : List[LLMMessage]
+            The conversation. Each tool round adds its messages.
+        tools : List[Tool]
+            The tools to offer and run.
+        config : Optional[CompletionConfig]
+            Configuration for each request.
+        correlation_id : Optional[str]
+            UUID string for the trace. A new UUID is generated when omitted.
+
+        Returns
+        -------
+        LLMGatewayResponse
+            The response that ended the loop.
+
+        Raises
+        ------
+        MaxToolIterationsExceededError
+            If tool calls exceed config.max_tool_iterations.
+        IncompleteCompletionError
+            If the OpenAI Responses API refused the reply or cut it off.
+        """
+        config = config or CompletionConfig()
         correlation_id = _ensure_correlation_id(correlation_id)
         while True:
             if (
@@ -179,8 +205,9 @@ class LLMBroker:
                     f"Increase config.max_tool_iterations to allow more rounds."
                 )
             result = self.generate_response(messages, tools, config, correlation_id)
+            _reject_unfinished(result)
             if not result.tool_calls or tools is None:
-                return result.content
+                return result
             paired = self._dispatch_tool_batch(
                 result.tool_calls,
                 tools,
@@ -198,6 +225,7 @@ class LLMBroker:
                         else None
                     ),
                     tool_calls=result.tool_calls,
+                    native_items=result.native_items,
                 )
             )
             messages.extend(
@@ -234,23 +262,7 @@ class LLMBroker:
         )
         logger.info(f"Requesting llm response with approx {approximate_tokens} tokens")
 
-        # Convert messages to serializable dict for audit
-        messages_for_tracer = [m.model_dump() for m in messages]
-
-        # Record LLM call in tracer
-        tools_for_tracer = (
-            [{"name": t.name, "description": t.description} for t in tools]
-            if tools
-            else None
-        )
-        self.tracer.record_llm_call(
-            self.model,
-            messages_for_tracer,
-            config.temperature,
-            tools=tools_for_tracer,
-            source=type(self),
-            correlation_id=correlation_id,
-        )
+        self._record_call(messages, config, tools, correlation_id)
 
         # Measure call duration for audit
         start_time = time.time()
@@ -273,15 +285,50 @@ class LLMBroker:
         )
         self.tracer.record_llm_response(
             self.model,
-            result.content,
+            result.content or "",
             tool_calls=tool_calls_for_tracer,
             call_duration_ms=call_duration_ms,
             source=type(self),
             correlation_id=correlation_id,
-            **_response_evidence(result),
+            **self._response_evidence(CompletionMetadata.of(result)),
         )
 
         return result
+
+    def _record_call(
+        self,
+        messages: list[LLMMessage],
+        config: CompletionConfig,
+        tools: list | None,
+        correlation_id: str,
+    ) -> None:
+        self.tracer.record_llm_call(
+            self.model,
+            [message.model_dump(exclude={"native_items"}) for message in messages],
+            config.temperature,
+            tools=[{"name": t.name, "description": t.description} for t in tools]
+            if tools
+            else None,
+            source=type(self),
+            correlation_id=correlation_id,
+            metadata=self._traced(None),
+        )
+
+    def _traced(self, metadata: dict | None) -> dict | None:
+        """Add the provider API that the gateway uses to trace metadata."""
+        api = getattr(self.adapter, "completion_api", None)
+        named = {"api": api} if isinstance(api, str) else {}
+        return (metadata or {}) | named or None
+
+    def _response_evidence(self, evidence: CompletionMetadata | None) -> dict:
+        """Tracer keyword arguments carrying the provider's evidence unchanged."""
+        evidence = evidence or CompletionMetadata()
+        return {
+            "usage": evidence.usage,
+            "provider_model": evidence.provider_model,
+            "finish_reason": evidence.finish_reason,
+            "metadata": self._traced(evidence.metadata),
+        }
 
     @property
     def last_stream_metrics(self) -> ClientTiming | None:
@@ -301,7 +348,7 @@ class LLMBroker:
         num_ctx: int | None = None,
         max_tokens: int | None = None,
         correlation_id: str | None = None,
-    ) -> Iterator[str]:
+    ) -> Generator[str, None, LLMGatewayResponse]:
         """
         Generate a streaming text response from the LLM.
 
@@ -335,28 +382,21 @@ class LLMBroker:
         str
             Content chunks as they arrive from the LLM.
 
+        Returns
+        -------
+        LLMGatewayResponse
+            The generator's return value: the content, unanswered tool calls and native
+            items of the last response.
+
         Raises
         ------
         MaxToolIterationsExceededError
             If tool calls exceed config.max_tool_iterations.
+        IncompleteCompletionError
+            If the OpenAI Responses API refused the reply or cut it off. The content
+            before it is evidence, not a result.
         """
-        # Handle config vs individual kwargs
-        if config is not None and any(
-            param is not None for param in [temperature, num_ctx, max_tokens]
-        ):
-            warnings.warn(
-                "Both config and individual kwargs provided. Using config and ignoring kwargs. "
-                "Individual kwargs are deprecated, use config=CompletionConfig(...) instead.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-        elif config is None:
-            # Build config from individual kwargs
-            config = CompletionConfig(
-                temperature=temperature,
-                num_ctx=num_ctx,
-                max_tokens=max_tokens,
-            )
+        config = _resolve_config(config, temperature, num_ctx, max_tokens)
 
         correlation_id = _ensure_correlation_id(correlation_id)
         while True:
@@ -381,23 +421,7 @@ class LLMBroker:
                 f"Requesting streaming llm response with approx {approximate_tokens} tokens"
             )
 
-            # Convert messages to serializable dict for audit
-            messages_for_tracer = [m.model_dump() for m in messages]
-
-            # Record LLM call in tracer
-            tools_for_tracer = (
-                [{"name": t.name, "description": t.description} for t in tools]
-                if tools
-                else None
-            )
-            self.tracer.record_llm_call(
-                self.model,
-                messages_for_tracer,
-                config.temperature,
-                tools=tools_for_tracer,
-                source=type(self),
-                correlation_id=correlation_id,
-            )
+            self._record_call(messages, config, tools, correlation_id)
 
             # Measure call duration for audit
             start_time = time.time()
@@ -407,6 +431,8 @@ class LLMBroker:
             accumulated_thinking = ""
             stream_completed = False
             accumulated_tool_calls = []
+            native_items = None
+            evidence = None
 
             stream = self.adapter.complete_stream(
                 model=self.model,
@@ -426,6 +452,8 @@ class LLMBroker:
                     stream_completed = stream_completed or getattr(
                         chunk, "completed", False
                     )
+                    if isinstance(chunk, StreamingResponse) and chunk.evidence:
+                        native_items, evidence = chunk.native_items, chunk.evidence
                     if config.retain_reasoning and getattr(chunk, "thinking", None):
                         accumulated_thinking += chunk.thinking
                     # Handle content chunks
@@ -439,31 +467,22 @@ class LLMBroker:
 
             call_duration_ms = (time.time() - start_time) * 1000
 
-            # Record LLM response in tracer
-            tool_calls_for_tracer = (
-                [
-                    tc.model_dump() if hasattr(tc, "model_dump") else tc
-                    for tc in accumulated_tool_calls
-                ]
-                if accumulated_tool_calls
-                else None
-            )
+            normalized_calls = [
+                self._normalize_streamed_tool_call(tc) for tc in accumulated_tool_calls
+            ]
             self.tracer.record_llm_response(
                 self.model,
                 accumulated_content,
-                tool_calls=tool_calls_for_tracer,
+                tool_calls=[call.model_dump() for call in normalized_calls] or None,
                 call_duration_ms=call_duration_ms,
                 source=type(self),
                 correlation_id=correlation_id,
+                **self._response_evidence(evidence),
             )
 
             # Process tool calls if any were accumulated
-            if accumulated_tool_calls and tools is not None:
+            if normalized_calls and tools is not None:
                 logger.info("Tool call requested in streaming response")
-                normalized_calls = [
-                    self._normalize_streamed_tool_call(tc)
-                    for tc in accumulated_tool_calls
-                ]
                 paired = self._dispatch_tool_batch(
                     normalized_calls,
                     tools,
@@ -481,6 +500,7 @@ class LLMBroker:
                             else None
                         ),
                         tool_calls=normalized_calls,
+                        native_items=native_items,
                     )
                 )
                 messages.extend(
@@ -499,7 +519,11 @@ class LLMBroker:
                     }
                 )
             else:
-                return
+                return LLMGatewayResponse(
+                    content=accumulated_content,
+                    tool_calls=normalized_calls,
+                    native_items=native_items,
+                )
 
     def generate_stream_events(
         self,
@@ -550,14 +574,7 @@ class LLMBroker:
             update={"max_tool_iterations": 0}
         )
         correlation_id = _ensure_correlation_id(correlation_id)
-        self.tracer.record_llm_call(
-            self.model,
-            [m.model_dump() for m in messages],
-            config.temperature,
-            tools=None,
-            source=type(self),
-            correlation_id=correlation_id,
-        )
+        self._record_call(messages, config, None, correlation_id)
         start_time = time.time()
         content = ""
         events = iter(
@@ -592,17 +609,13 @@ class LLMBroker:
         start_time: float,
         correlation_id: str | None,
     ) -> None:
-        evidence = terminal.metadata
         self.tracer.record_llm_response(
             self.model,
             content,
             call_duration_ms=(time.time() - start_time) * 1000,
             source=type(self),
             correlation_id=correlation_id,
-            usage=evidence.usage if evidence else None,
-            provider_model=evidence.provider_model if evidence else None,
-            finish_reason=evidence.finish_reason if evidence else None,
-            metadata=evidence.metadata if evidence else None,
+            **self._response_evidence(terminal.metadata),
         )
 
     @staticmethod
@@ -719,41 +732,14 @@ class LLMBroker:
         BaseModel
             An instance of the model class provided containing the structured response data.
         """
-        # Handle config vs individual kwargs
-        if config is not None and any(
-            param is not None for param in [temperature, num_ctx, max_tokens]
-        ):
-            warnings.warn(
-                "Both config and individual kwargs provided. Using config and ignoring kwargs. "
-                "Individual kwargs are deprecated, use config=CompletionConfig(...) instead.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-        elif config is None:
-            # Build config from individual kwargs
-            config = CompletionConfig(
-                temperature=temperature,
-                num_ctx=num_ctx,
-                max_tokens=max_tokens,
-            )
+        config = _resolve_config(config, temperature, num_ctx, max_tokens)
         correlation_id = _ensure_correlation_id(correlation_id)
         approximate_tokens = len(
             self.tokenizer.encode(self._content_to_count(messages))
         )
         logger.info(f"Requesting llm response with approx {approximate_tokens} tokens")
 
-        # Convert messages to serializable dict for audit
-        messages_for_tracer = [m.model_dump() for m in messages]
-
-        # Record LLM call in tracer
-        self.tracer.record_llm_call(
-            self.model,
-            messages_for_tracer,
-            config.temperature,
-            tools=None,
-            source=type(self),
-            correlation_id=correlation_id,
-        )
+        self._record_call(messages, config, None, correlation_id)
 
         # Measure call duration for audit
         start_time = time.time()
@@ -783,7 +769,7 @@ class LLMBroker:
             call_duration_ms=call_duration_ms,
             source=type(self),
             correlation_id=correlation_id,
-            **_response_evidence(result),
+            **self._response_evidence(CompletionMetadata.of(result)),
         )
 
         return result.object
@@ -810,18 +796,41 @@ def _run_async_outcomes(awaitable):
         return pool.submit(asyncio.run, awaitable).result()
 
 
+def _resolve_config(
+    config: CompletionConfig | None,
+    temperature: float | None,
+    num_ctx: int | None,
+    max_tokens: int | None,
+) -> CompletionConfig:
+    """Use the config, or build one from the deprecated individual arguments."""
+    if config is None:
+        return CompletionConfig(
+            temperature=temperature, num_ctx=num_ctx, max_tokens=max_tokens
+        )
+    if any(param is not None for param in (temperature, num_ctx, max_tokens)):
+        warnings.warn(
+            "Both config and individual kwargs provided. Using config and ignoring kwargs. "
+            "Individual kwargs are deprecated, use config=CompletionConfig(...) instead.",
+            DeprecationWarning,
+            stacklevel=3,
+        )
+    return config
+
+
+def _reject_unfinished(result: LLMGatewayResponse) -> None:
+    """Raise for a Responses reply that was refused or cut off.
+
+    The other APIs keep their 3.x behavior and return the partial text.
+    """
+    if result.native_items is not None and result.finish_reason not in (
+        "stop",
+        "tool_calls",
+    ):
+        raise incomplete_completion(result.finish_reason, CompletionMetadata.of(result))
+
+
 def _next_iteration(remaining: int | None) -> int | None:
     return None if remaining is None else remaining - 1
-
-
-def _response_evidence(response: LLMGatewayResponse) -> dict:
-    """Tracer keyword arguments carrying a gateway response's provider evidence unchanged."""
-    return {
-        "usage": response.usage,
-        "provider_model": response.model,
-        "finish_reason": response.finish_reason,
-        "metadata": response.metadata or None,
-    }
 
 
 def _ensure_correlation_id(correlation_id: str | None) -> str:

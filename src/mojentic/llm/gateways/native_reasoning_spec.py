@@ -344,7 +344,9 @@ class DescribeNativeReasoningWireContract:
         ],
     )
     @pytest.mark.parametrize("mode", ["ordinary", "stream", "events", "recovery"])
-    def should_reject_controls_openai_has_no_equivalent_for_before_http(self, config, mode):
+    def should_reject_controls_openai_has_no_equivalent_for_before_http(
+        self, config, mode
+    ):
         gateway = OpenAIGateway(
             api_key="unused",
             recovery_policy=RecoveryPolicy(
@@ -355,6 +357,7 @@ class DescribeNativeReasoningWireContract:
             )
             if mode == "recovery"
             else None,
+            api="chat_completions",
         )
         args = {
             "model": "gpt-4o",
@@ -502,7 +505,7 @@ class DescribeNativeReasoningWireContract:
 
     @pytest.mark.parametrize("mode", ["ordinary", "stream", "events"])
     def should_reject_native_history_on_openai(self, mode):
-        gateway = OpenAIGateway(api_key="unused")
+        gateway = OpenAIGateway(api_key="unused", api="chat_completions")
         args = {
             "model": "gpt-4o",
             "messages": [

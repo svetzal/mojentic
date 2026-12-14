@@ -2,7 +2,6 @@ import asyncio
 
 import structlog
 from anthropic import Anthropic, transform_schema
-from pydantic import BaseModel
 
 from mojentic.llm.completion_config import CompletionConfig
 from mojentic.llm.gateways import cloud_recovery
@@ -107,11 +106,10 @@ class AnthropicGateway(LLMGateway):
         return cloud_recovery.freeze_request(payload)
 
     @staticmethod
-    def _decode_recovery(
-        frame: object, object_model: type[BaseModel] | None = None
-    ) -> LLMGatewayResponse:
+    def _decode_recovery(frame: object, args: dict) -> LLMGatewayResponse:
         from anthropic.types import Message
 
+        object_model = args.get("object_model")
         response = Message.model_validate(frame)
         if object_model is not None and response.stop_reason == "max_tokens":
             raise LengthTerminationError("completion length limit reached")

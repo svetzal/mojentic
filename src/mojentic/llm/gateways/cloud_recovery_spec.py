@@ -90,6 +90,7 @@ def cloud_gateway(host, operation, policy, call=None):
         base_url=host + "/v1",
         recovery_policy=policy,
         recovery_call=call,
+        api="chat_completions",
     )
 
 
@@ -296,9 +297,7 @@ class DescribeCloudWireRecovery:
             gateway.model_registry = OpenAIModelRegistry()
             gateway.model_registry.register_model(
                 "o1-mini",
-                ModelCapabilities(
-                    model_type=ModelType.REASONING, supports_tools=False
-                ),
+                ModelCapabilities(model_type=ModelType.REASONING, supports_tools=False),
             )
             result = await gateway.complete_with_recovery(
                 model=model,
@@ -917,7 +916,9 @@ class DescribeOpenAIStructuredBoundary:
         self, counter_tool
     ):
         with scripted_http([(200, {}, success("structured"))]) as (host, requests):
-            gateway = OpenAIGateway(api_key="private-key", base_url=host + "/v1")
+            gateway = OpenAIGateway(
+                api_key="private-key", base_url=host + "/v1", api="chat_completions"
+            )
             args = {
                 "model": "gpt-4o",
                 "messages": [LLMMessage(content="héllo")],
@@ -1050,7 +1051,9 @@ class DescribeCloudRecovery:
             host,
             requests,
         ):
-            gateway = OpenAIGateway(api_key="private-key", base_url=host)
+            gateway = OpenAIGateway(
+                api_key="private-key", base_url=host, api="chat_completions"
+            )
             gateway.recovery_policy = RecoveryPolicy(
                 monotonic=clock,
                 wall=lambda: 0,

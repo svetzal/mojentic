@@ -12,6 +12,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from mojentic.llm.gateways.models import LLMGatewayResponse, NativeItems
 from mojentic.llm.stream_timing import ClientTiming
 
 
@@ -40,6 +41,28 @@ class CompletionMetadata(ClientTiming):
     usage: dict[str, Any] | None = None
     provider_model: str | None = None
     metadata: dict[str, Any] | None = None
+
+    @classmethod
+    def of(cls, response: LLMGatewayResponse) -> "CompletionMetadata":
+        """
+        Take the completion evidence from a gateway response, without its output.
+
+        Parameters
+        ----------
+        response : LLMGatewayResponse
+            The response that the gateway returned.
+
+        Returns
+        -------
+        CompletionMetadata
+            The finish reason, usage, provider model and metadata, unchanged.
+        """
+        return cls(
+            finish_reason=response.finish_reason,
+            usage=response.usage,
+            provider_model=response.model,
+            metadata=response.metadata or None,
+        )
 
 
 class StreamErrorReason(str, Enum):
@@ -71,12 +94,22 @@ class StreamContent(BaseModel):
 
 
 class StreamCompleted(BaseModel):
-    """Terminal success: the provider finished the turn with ``stop`` and closed the stream properly."""
+    """
+    Terminal success: the provider finished the turn with ``stop`` and closed the stream properly.
+
+    Attributes
+    ----------
+    metadata : CompletionMetadata
+        Completion evidence the provider reported.
+    native_items : Optional[NativeItems]
+        The provider's own record of the reply, to copy to the assistant message.
+    """
 
     model_config = ConfigDict(frozen=True)
 
     type: Literal["completed"] = "completed"
     metadata: CompletionMetadata
+    native_items: NativeItems | None = None
 
 
 class StreamError(BaseModel):

@@ -34,8 +34,12 @@ def gateway_for(provider, host, policy, call):
         return OllamaGateway(host=host, recovery_policy=policy, recovery_call=call)
     if provider == "omlx":
         return OMLXGateway(host=host, recovery_policy=policy, recovery_call=call)
-    gateway_class = {"openai": OpenAIGateway, "anthropic": AnthropicGateway}[provider]
+    gateway_class, selected = {
+        "openai": (OpenAIGateway, {"api": "chat_completions"}),
+        "anthropic": (AnthropicGateway, {}),
+    }[provider]
     return gateway_class(
+        **selected,
         api_key="credential-sentinel",
         base_url=host,
         recovery_policy=policy,

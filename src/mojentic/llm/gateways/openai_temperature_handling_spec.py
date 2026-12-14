@@ -30,7 +30,7 @@ def mock_openai_client(mocker):
 def openai_gateway(mocker, mock_openai_client):
     """Create an OpenAI gateway with mocked client."""
     mocker.patch("mojentic.llm.gateways.openai.OpenAI", return_value=mock_openai_client)
-    return OpenAIGateway(api_key="test_key")
+    return OpenAIGateway(api_key="test_key", api="chat_completions")
 
 
 class DescribeOpenAIGatewayTemperatureHandling:

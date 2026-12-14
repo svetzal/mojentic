@@ -33,7 +33,7 @@ def endpoint_contract(request):
         ),
         "openai": (
             OpenAIGateway,
-            {"api_key": "contract-test"},
+            {"api_key": "contract-test", "api": "chat_completions"},
             "POST /v1/chat/completions",
             "https://developers.openai.com/api/reference/resources/chat",
             "Chat documents creation and stored completions; Responses and Batch are separate APIs",

@@ -67,8 +67,10 @@ class StreamClock:
                 _text(m.get("thinking")) or _text(m.get("reasoning_content"))
                 for m in messages
             ),
-            "content": any(_text(m.get("content")) for m in messages),
-            "tool_call": any(_arguments_present(m) for m in messages),
+            "content": any(_text(m.get("content")) for m in messages)
+            or _responses_delta(frame, "response.output_text.delta"),
+            "tool_call": any(_arguments_present(m) for m in messages)
+            or _responses_delta(frame, "response.function_call_arguments.delta"),
         }
         self.kind = next((kind for kind, present in kinds.items() if present), None)
         if self.kind is not None and self.started is not None:
@@ -156,6 +158,10 @@ def timed_stream(method: Callable) -> Callable:
                         )
                     self.last_stream_metrics = evidence
                     event = event.model_copy(update={"metadata": evidence})
+                elif getattr(event, "evidence", None) is not None:
+                    evidence = event.evidence.model_copy(update=clock.evidence())
+                    self.last_stream_metrics = self.last_stream_metrics or evidence
+                    event = event.model_copy(update={"evidence": evidence})
                 yield event
             if (
                 not terminal
@@ -192,6 +198,10 @@ def _snapshot(clock: StreamClock, previous: ClientTiming | None) -> ClientTiming
 
 def _text(value: object) -> bool:
     return isinstance(value, str) and bool(value)
+
+
+def _responses_delta(frame: dict, event_type: str) -> bool:
+    return frame.get("type") == event_type and _text(frame.get("delta"))
 
 
 def _arguments_present(message: dict) -> bool:

@@ -62,7 +62,10 @@ def tool_round(provider, count):
     ) as (host, requests):
         gateways = {
             "openai": lambda: OpenAIGateway(
-                api_key="loopback", base_url=host + "/v1", recovery_policy=policy
+                api_key="loopback",
+                base_url=host + "/v1",
+                recovery_policy=policy,
+                api="chat_completions",
             ),
             "ollama": lambda: OllamaGateway(host=host, recovery_policy=policy),
             "omlx": lambda: OMLXGateway(host=host, recovery_policy=policy),

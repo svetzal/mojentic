@@ -65,7 +65,9 @@ def _broker(provider: str = "openai", model: str = "gpt-4o") -> LLMBroker:
     from mojentic.llm.gateways.omlx import OMLXGateway
 
     gateway = (
-        OpenAIGateway(api_key="test-key") if provider == "openai" else OMLXGateway()
+        OpenAIGateway(api_key="test-key", api="chat_completions")
+        if provider == "openai"
+        else OMLXGateway()
     )
     return LLMBroker(tokenizer=InProcessTokenizer(), model=model, gateway=gateway)
 

@@ -94,7 +94,9 @@ def assert_tool(result) -> None:
 class DescribeStrictStructuredToolRecovery:
     def should_characterize_sdk_public_completion(self):
         with scripted_http([(200, {}, TOOL_RESPONSE)]) as (host, requests):
-            gateway = OpenAIGateway(api_key="loopback", base_url=host + "/v1")
+            gateway = OpenAIGateway(
+                api_key="loopback", base_url=host + "/v1", api="chat_completions"
+            )
             result = gateway.complete(**arguments())
             gateway.client.close()
         assert_tool(result)
@@ -123,7 +125,10 @@ class DescribeStrictStructuredToolRecovery:
         )
         with scripted_http(responses) as (host, requests):
             gateway = OpenAIGateway(
-                api_key="loopback", base_url=host + "/v1", recovery_policy=policy
+                api_key="loopback",
+                base_url=host + "/v1",
+                recovery_policy=policy,
+                api="chat_completions",
             )
             result = await gateway.complete_with_recovery(**arguments())
             gateway.client.close()
@@ -188,6 +193,7 @@ class DescribeStrictStructuredToolRecovery:
                     sleeper=virtual_sleep,
                     max_attempts=3,
                 ),
+                api="chat_completions",
             )
             with pytest.raises(RecoveryError) as caught:
                 await gateway.complete_with_recovery(**arguments())
@@ -214,6 +220,7 @@ class DescribeStrictStructuredToolRecovery:
                     sleeper=virtual_sleep,
                     max_attempts=3,
                 ),
+                api="chat_completions",
             )
             with pytest.raises(RecoveryError) as caught:
                 await gateway.complete_with_recovery(**arguments())
@@ -237,6 +244,7 @@ class DescribeStrictStructuredToolRecovery:
                     sleeper=virtual_sleep,
                     max_attempts=3,
                 ),
+                api="chat_completions",
             )
             with pytest.raises(RecoveryError) as caught:
                 await gateway.complete_with_recovery(**arguments())
@@ -260,6 +268,7 @@ class DescribeStrictStructuredToolRecovery:
                     sleeper=virtual_sleep,
                     max_attempts=3,
                 ),
+                api="chat_completions",
             )
             with pytest.raises(RecoveryError) as caught:
                 await gateway.complete_with_recovery(**arguments())
@@ -287,6 +296,7 @@ class DescribeStrictStructuredToolRecovery:
                     sleeper=virtual_sleep,
                     max_attempts=3,
                 ),
+                api="chat_completions",
             )
             with pytest.raises(RecoveryError) as caught:
                 await gateway.complete_with_recovery(**args)
@@ -344,6 +354,7 @@ class DescribeStrictStructuredToolRecovery:
                     jitter=lambda ceiling: ceiling / 2,
                     sleeper=virtual_sleep,
                 ),
+                api="chat_completions",
             )
             broker = broker_factory(gateway)
             result = broker.generate_response(
@@ -376,6 +387,7 @@ class DescribeStrictStructuredToolRecovery:
                     max_attempts=2,
                     base_delay=0,
                 ),
+                api="chat_completions",
             )
             broker = broker_factory(gateway)
             session = ChatSession(

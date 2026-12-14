@@ -20,7 +20,10 @@ def broker(host: str, policy: RecoveryPolicy | None = None) -> LLMBroker:
     return LLMBroker(
         model="gpt-4o",
         gateway=OpenAIGateway(
-            api_key="credential-sentinel", base_url=host, recovery_policy=policy
+            api_key="credential-sentinel",
+            base_url=host,
+            recovery_policy=policy,
+            api="chat_completions",
         ),
         tokenizer=InProcessTokenizer(),
     )

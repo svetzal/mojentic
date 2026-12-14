@@ -43,8 +43,14 @@ def gateway_for(provider, host, policy, credential="credential-sentinel"):
         )
     if provider == "omlx":
         return OMLXGateway(host=host, recovery_policy=policy, api_key=credential)
-    gateway = OpenAIGateway if provider == "openai" else AnthropicGateway
-    return gateway(base_url=host, api_key=credential, recovery_policy=policy)
+    if provider == "openai":
+        return OpenAIGateway(
+            base_url=host,
+            api_key=credential,
+            recovery_policy=policy,
+            api="chat_completions",
+        )
+    return AnthropicGateway(base_url=host, api_key=credential, recovery_policy=policy)
 
 
 async def invoke(gateway, operation, content="payload-sentinel"):

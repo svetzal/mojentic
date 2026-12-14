@@ -80,7 +80,9 @@ def main() -> None:
     factories = {
         "ollama": lambda: OllamaGateway(host=host),
         "omlx": lambda: OMLXGateway(host=host),
-        "openai": lambda: OpenAIGateway(api_key="loopback", base_url=host + "/v1"),
+        "openai": lambda: OpenAIGateway(
+            api_key="loopback", base_url=host + "/v1", api="chat_completions"
+        ),
     }
     with transport(respond):
         for provider, factory in factories.items():

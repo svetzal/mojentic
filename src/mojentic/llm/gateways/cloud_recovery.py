@@ -3,12 +3,14 @@
 import json
 from collections.abc import AsyncIterator, Iterator
 from contextlib import closing
+from functools import partial
 from typing import TYPE_CHECKING
 
 import httpx
 
 from mojentic.llm.gateways.models import LLMGatewayResponse
 from mojentic.llm.gateways.ollama import StreamingResponse
+from mojentic.llm.gateways.stream_events import CompletionMetadata
 from mojentic.llm.recovery import (
     RecoveryCall,
     RecoveryPolicyError,
@@ -66,7 +68,7 @@ async def complete(
         body,
         gateway._recovery_headers(),
         active_timeout(gateway.client.timeout),
-        lambda frame: gateway._decode_recovery(frame, args.get("object_model")),
+        lambda frame: gateway._decode_recovery(frame, args),
     )
     result.recovery_report = report
     result.metadata |= {"recovery": report.model_dump(mode="json")}
@@ -77,7 +79,10 @@ async def stream(
     gateway: "OpenAIGateway", call: RecoveryCall | None, args: dict
 ) -> AsyncIterator[RecoveryStreamEvent]:
     """Own streaming resources through cancellation, capture and consumer closure."""
-    from mojentic.llm.gateways.openai_recovery import OpenAIStreamRecovery
+    from mojentic.llm.gateways.openai_recovery import (
+        OpenAIStreamRecovery,
+        ResponsesStreamRecovery,
+    )
 
     if gateway.recovery_policy is None:
         raise RecoveryPolicyError("configure recovery_policy before using recovery")
@@ -99,10 +104,14 @@ async def stream(
         body,
         gateway._recovery_headers(),
         active_timeout(gateway.client.timeout),
-        gateway._decode_recovery,
+        lambda frame: gateway._decode_recovery(frame, args),
         gateway.recovery_policy,
         call or gateway.recovery_call or RecoveryCall(),
-        _engine_type=OpenAIStreamRecovery,
+        _engine_type=(
+            partial(ResponsesStreamRecovery, args["model"])
+            if gateway.completion_api == "responses"
+            else OpenAIStreamRecovery
+        ),
     )
     try:
         async for event in events:
@@ -126,5 +135,12 @@ def legacy_chunks(gateway: "OpenAIGateway", args: dict) -> Iterator[StreamingRes
                 yield StreamingResponse(content=event.text)
             elif event.kind == "reasoning":
                 yield StreamingResponse(thinking=event.text)
+            elif event.kind == "completed" and event.response.native_items:
+                yield StreamingResponse(
+                    tool_calls=event.response.tool_calls or None,
+                    completed=True,
+                    native_items=event.response.native_items,
+                    evidence=CompletionMetadata.of(event.response),
+                )
             elif event.kind == "completed" and event.response.tool_calls:
                 yield StreamingResponse(tool_calls=event.response.tool_calls)

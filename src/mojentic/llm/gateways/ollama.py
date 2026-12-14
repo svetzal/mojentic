@@ -11,7 +11,12 @@ from pydantic import BaseModel, ValidationError
 
 from mojentic.llm.completion_config import CompletionConfig
 from mojentic.llm.gateways.llm_gateway import LLMGateway
-from mojentic.llm.gateways.models import LLMGatewayResponse, LLMMessage, LLMToolCall
+from mojentic.llm.gateways.models import (
+    LLMGatewayResponse,
+    LLMMessage,
+    LLMToolCall,
+    NativeItems,
+)
 from mojentic.llm.gateways.ollama_messages_adapter import adapt_messages_to_ollama
 from mojentic.llm.gateways.ollama_stream_events import (
     ollama_metadata,
@@ -20,6 +25,7 @@ from mojentic.llm.gateways.ollama_stream_events import (
 )
 from mojentic.llm.gateways.recovery_capabilities import completion_capabilities
 from mojentic.llm.gateways.stream_events import (
+    CompletionMetadata,
     StreamError,
     StreamErrorReason,
     StreamEvent,
@@ -91,12 +97,18 @@ class StreamingResponse(BaseModel):
     completed : bool
         Explicit safe terminal evidence for opt-in broker history retention.
         False for partial chunks; never inferred from visible text.
+    native_items : Optional[NativeItems]
+        On the last chunk, the provider's own record of the reply.
+    evidence : Optional[CompletionMetadata]
+        On the last chunk, the completion evidence the provider reported.
     """
 
     content: str | None = None
     tool_calls: list | None = None
     thinking: str | None = None
     completed: bool = False
+    native_items: NativeItems | None = None
+    evidence: CompletionMetadata | None = None
 
 
 class OllamaStreamTransport:

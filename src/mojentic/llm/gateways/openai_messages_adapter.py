@@ -61,6 +61,24 @@ def get_image_type(file_path: str) -> str:
     return image_type if image_type in ["jpeg", "png", "gif", "webp"] else "jpeg"
 
 
+def image_urls(image_paths: list[str]) -> list[str]:
+    """Keep remote URLs and data URIs; encode local image files as data URIs."""
+    urls = []
+    for image_path in image_paths:
+        if image_path.lower().startswith(("data:", "http://", "https://")):
+            urls.append(image_path)
+            continue
+        try:
+            # Use our encapsulated methods instead of direct library calls
+            base64_image = encode_base64(read_file_as_binary(image_path))
+            urls.append(
+                f"data:image/{get_image_type(image_path)};base64,{base64_image}"
+            )
+        except (OSError, ValueError) as e:
+            logger.error("Failed to encode image", error=str(e), image_path=image_path)
+    return urls
+
+
 def adapt_messages_to_openai(messages: list[LLMMessage]):
     new_messages: list[dict[str, Any]] = []
     for m in messages:
@@ -73,33 +91,10 @@ def adapt_messages_to_openai(messages: list[LLMMessage]):
                 if m.content:
                     content.append({"type": "text", "text": m.content})
 
-                # Keep remote URLs and data URIs; encode local image files.
-                for image_path in m.image_paths:
-                    if image_path.lower().startswith(("data:", "http://", "https://")):
-                        content.append(
-                            {"type": "image_url", "image_url": {"url": image_path}}
-                        )
-                        continue
-                    try:
-                        # Use our encapsulated methods instead of direct library calls
-                        binary_data = read_file_as_binary(image_path)
-                        base64_image = encode_base64(binary_data)
-                        image_type = get_image_type(image_path)
-
-                        content.append(
-                            {
-                                "type": "image_url",
-                                "image_url": {
-                                    "url": f"data:image/{image_type};base64,{base64_image}"
-                                },
-                            }
-                        )
-                    except (OSError, ValueError) as e:
-                        logger.error(
-                            "Failed to encode image",
-                            error=str(e),
-                            image_path=image_path,
-                        )
+                content.extend(
+                    {"type": "image_url", "image_url": {"url": url}}
+                    for url in image_urls(m.image_paths)
+                )
 
                 new_messages.append({"role": "user", "content": content})
             else:

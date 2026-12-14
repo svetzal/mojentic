@@ -57,7 +57,10 @@ def gateway_for(provider, host, policy):
         "ollama": lambda: OllamaGateway(host=host, recovery_policy=policy),
         "omlx": lambda: OMLXGateway(host=host, recovery_policy=policy),
         "openai": lambda: OpenAIGateway(
-            api_key=SECRET, base_url=host + "/v1", recovery_policy=policy
+            api_key=SECRET,
+            base_url=host + "/v1",
+            recovery_policy=policy,
+            api="chat_completions",
         ),
         "anthropic": lambda: AnthropicGateway(
             api_key=SECRET, base_url=host, recovery_policy=policy
@@ -193,6 +196,7 @@ class DescribeTypedErrorsV1:
                     sleeper=virtual_sleep,
                     max_attempts=3,
                 ),
+                api="chat_completions",
             )
 
             events = [

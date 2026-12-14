@@ -68,6 +68,7 @@ class TracerSystem:
         tools: list[dict] | None = None,
         source: Any = None,
         correlation_id: str | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> None:
         """
         Record an LLM call event.
@@ -86,6 +87,8 @@ class TracerSystem:
             The source of the event. If None, the TracerSystem class will be used.
         correlation_id : str, required
             UUID string that is copied from cause-to-affect for tracing events.
+        metadata : Dict[str, Any], optional
+            Request metadata, such as the provider API under ``api``.
         """
         if not self.enabled:
             return
@@ -98,6 +101,7 @@ class TracerSystem:
             temperature=temperature,
             tools=tools,
             correlation_id=correlation_id,
+            metadata=metadata,
         )
         self.event_store.store(event)
 

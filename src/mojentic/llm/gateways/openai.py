@@ -4,7 +4,7 @@ import os
 from collections.abc import AsyncIterator, Iterable, Iterator
 from contextlib import closing
 from itertools import islice
-from typing import TYPE_CHECKING, Optional
+from typing import Literal, Optional, get_args
 
 import httpx
 import httpx2
@@ -20,12 +20,19 @@ from openai import (
 )
 from pydantic import BaseModel, ValidationError
 
-from mojentic.llm.gateways import cloud_recovery
+from mojentic.llm.completion_config import CompletionConfig, ResponseFormat
+from mojentic.llm.completion_errors import InvalidResponseError
+from mojentic.llm.gateways import cloud_recovery, openai_responses
 from mojentic.llm.gateways.llm_gateway import LLMGateway
 from mojentic.llm.gateways.models import LLMGatewayResponse, LLMMessage, LLMToolCall
 from mojentic.llm.gateways.ollama import StreamingResponse
 from mojentic.llm.gateways.openai_messages_adapter import adapt_messages_to_openai
 from mojentic.llm.gateways.openai_model_registry import ModelType, get_model_registry
+from mojentic.llm.gateways.openai_responses_stream import (
+    complete_lines,
+    stream_chunks,
+    stream_events,
+)
 from mojentic.llm.gateways.openai_stream_events import parse_openai_stream
 from mojentic.llm.gateways.recovery_capabilities import completion_capabilities
 from mojentic.llm.gateways.stream_events import (
@@ -35,19 +42,18 @@ from mojentic.llm.gateways.stream_events import (
 )
 from mojentic.llm.gateways.tokenizer_gateway import TokenizerGateway
 from mojentic.llm.model_context_window import ModelContextWindow
-from mojentic.llm.reasoning import openai_effort, validate_openai_reasoning
+from mojentic.llm.reasoning import openai_effort, validate_openai_chat_reasoning
 from mojentic.llm.recovery import Capabilities, RecoveryCall, RecoveryPolicy
 from mojentic.llm.recovery_stream import RecoveryStreamEvent
-
-if TYPE_CHECKING:
-    from mojentic.llm.completion_config import CompletionConfig, ResponseFormat
-
 from mojentic.llm.stream_timing import dispatch_stream, observe_stream, timed_stream
 
 logger = structlog.get_logger()
 
+OpenAIApi = Literal["responses", "chat_completions"]
+"""The OpenAI completion APIs. Responses is the default; Chat Completions is the legacy API."""
 
-def openai_response_format(response_format: Optional["ResponseFormat"]) -> dict | None:
+
+def openai_response_format(response_format: Optional[ResponseFormat]) -> dict | None:
     """
     Translate a configured response format into the OpenAI ``response_format`` request value.
 
@@ -73,7 +79,7 @@ def openai_response_format(response_format: Optional["ResponseFormat"]) -> dict 
 
 class OpenAIStreamTransport:
     """
-    Sends one streaming chat completions request and yields the raw server-sent-event lines.
+    Sends one streaming completion request and yields the raw server-sent-event lines.
 
     A thin wrapper around the OpenAI client with retries and redirects disabled, so each call is exactly
     one HTTP request. Closing the generator closes the HTTP response, which cancels the
@@ -83,8 +89,12 @@ class OpenAIStreamTransport:
     def __init__(self, client: OpenAI):
         self._client = client.with_options(max_retries=0)
 
+    def response_lines(self, body: dict) -> Iterator[bytes]:
+        """Send ``body`` to Responses and yield each complete response line."""
+        return _response_lines(self._client, body)
+
     def stream_lines(self, body: dict) -> Iterator[str]:
-        """Send ``body`` as one streaming request and yield each response line."""
+        """Send ``body`` to Chat Completions and yield each response line."""
         response = self._client.post(
             "/chat/completions",
             cast_to=httpx.Response,
@@ -96,6 +106,20 @@ class OpenAIStreamTransport:
             yield from response.iter_lines()
         finally:
             response.close()
+
+
+def _response_lines(client: OpenAI, body: dict) -> Iterator[bytes]:
+    response = client.post(
+        "/responses",
+        cast_to=httpx.Response,
+        body=body | {"stream": True},
+        options={"follow_redirects": False},
+        stream=True,
+    )
+    try:
+        yield from complete_lines(response.iter_bytes())
+    finally:
+        response.close()
 
 
 class OpenAIGateway(LLMGateway):
@@ -117,6 +141,15 @@ class OpenAIGateway(LLMGateway):
         Owned HTTP bypasses SDK retries and redirects and has no active read timeout.
     recovery_call : RecoveryCall, optional
         Cancellation for a synchronous operation. Use a fresh call per operation.
+    api : OpenAIApi, optional
+        ``"responses"`` (the default) or ``"chat_completions"``, the legacy API that
+        many OpenAI-compatible servers offer alone. The gateway never selects the API
+        from the model name or the base URL.
+
+    Raises
+    ------
+    ValueError
+        ``api`` is not one of the two names.
     """
 
     def __init__(
@@ -126,7 +159,13 @@ class OpenAIGateway(LLMGateway):
         stream_transport: OpenAIStreamTransport | None = None,
         recovery_policy: RecoveryPolicy | None = None,
         recovery_call: RecoveryCall | None = None,
+        api: OpenAIApi = "responses",
     ):
+        if api not in get_args(OpenAIApi):
+            raise ValueError(
+                f"unknown OpenAI API {api!r}; use one of {', '.join(get_args(OpenAIApi))}"
+            )
+        self.completion_api = api
         if api_key is None:
             api_key = os.getenv("OPENAI_API_KEY")
         if base_url is None:
@@ -149,8 +188,13 @@ class OpenAIGateway(LLMGateway):
     _recovery_provider = "openai"
 
     @property
+    def _uses_responses(self) -> bool:
+        return self.completion_api == "responses"
+
+    @property
     def _recovery_url(self) -> str:
-        return str(self.client.base_url).rstrip("/") + "/chat/completions"
+        path = "/responses" if self._uses_responses else "/chat/completions"
+        return str(self.client.base_url).rstrip("/") + path
 
     def _recovery_headers(self) -> dict[str, str]:
         headers = {
@@ -166,7 +210,9 @@ class OpenAIGateway(LLMGateway):
 
     def recovery_capabilities(self) -> Capabilities:
         """Report completion recovery; remote inference termination remains unknown."""
-        return completion_capabilities("openai")
+        return completion_capabilities(
+            "openai_responses" if self._uses_responses else "openai"
+        )
 
     def _validate_recovery_args(self, args: dict, streaming: bool) -> None:
         model = args["model"]
@@ -207,9 +253,14 @@ class OpenAIGateway(LLMGateway):
                 raise ValueError("structured parsing requires strict function tools")
 
     def _recovery_body(self, args: dict, streaming: bool) -> bytes:
+        if self._uses_responses:
+            body = self._responses_body(args, streaming)
+            return cloud_recovery.freeze_request(
+                body | {"stream": True} if streaming else body
+            )
         self._validate_recovery_args(args, streaming)
         config = args.get("config")
-        validate_openai_reasoning(config, args["messages"])
+        validate_openai_chat_reasoning(config, args["messages"])
         controls = {
             "model": args["model"],
             "tools": args.get("tools"),
@@ -248,8 +299,46 @@ class OpenAIGateway(LLMGateway):
         return cloud_recovery.freeze_request(payload)
 
     @staticmethod
-    def _decode_recovery(
-        frame: object, object_model: type[BaseModel] | None = None
+    def _responses_body(args: dict, streaming: bool = False) -> dict:
+        model, messages = args.get("model"), args.get("messages")
+        if not model:
+            raise ValueError("'model' parameter is required")
+        if not messages:
+            raise ValueError("'messages' parameter is required")
+        if streaming and args.get("object_model") is not None:
+            raise NotImplementedError(
+                "Streaming with structured output (object_model) is not supported"
+            )
+        config = args.get("config") or CompletionConfig(
+            temperature=args.get("temperature"),
+            max_tokens=args.get("max_tokens"),
+            top_p=args.get("top_p"),
+        )
+        return openai_responses.request_body(
+            model, messages, config, args.get("tools"), args.get("object_model")
+        )
+
+    @staticmethod
+    def _decode_response(response: object, args: dict) -> LLMGatewayResponse:
+        object_model = args.get("object_model")
+        result = (
+            openai_responses.parse_response(response, args["model"])
+            if object_model is None
+            else openai_responses.parse_structured_response(
+                response, args["model"], object_model
+            )
+        )
+        openai_responses.warn_removed_reasoning(result)
+        return result
+
+    def _decode_recovery(self, frame: object, args: dict) -> LLMGatewayResponse:
+        if self._uses_responses:
+            return self._decode_response(frame, args)
+        return self._decode_chat_recovery(frame, args.get("object_model"))
+
+    @staticmethod
+    def _decode_chat_recovery(
+        frame: object, object_model: type[BaseModel] | None
     ) -> LLMGatewayResponse:
         from mojentic.llm.gateways.omlx_recovery import decode_completion
 
@@ -510,9 +599,12 @@ class OpenAIGateway(LLMGateway):
         LLMGatewayResponse
             The response from the OpenAI service.
         """
-        validate_openai_reasoning(kwargs.get("config"), kwargs.get("messages"))
+        if not self._uses_responses:
+            validate_openai_chat_reasoning(kwargs.get("config"), kwargs.get("messages"))
         if self.recovery_policy is not None:
             return asyncio.run(self.complete_with_recovery(**kwargs))
+        if self._uses_responses:
+            return self._complete_response(kwargs)
         # Extract parameters from kwargs with defaults
         model = kwargs.get("model")
         messages = kwargs.get("messages")
@@ -673,6 +765,15 @@ class OpenAIGateway(LLMGateway):
             finish_reason=response.choices[0].finish_reason,
         )
 
+    def _complete_response(self, args: dict) -> LLMGatewayResponse:
+        body = self._responses_body(args)
+        response = self.client.post("/responses", cast_to=httpx.Response, body=body)
+        try:
+            frame = json.loads(response.content)
+        except ValueError:
+            raise InvalidResponseError("the response is not JSON") from None
+        return self._decode_response(frame, args)
+
     @timed_stream
     def complete_stream(self, **kwargs) -> Iterator[StreamingResponse]:
         """
@@ -701,9 +802,15 @@ class OpenAIGateway(LLMGateway):
         Iterator[StreamingResponse]
             An iterator of StreamingResponse objects containing response chunks.
         """
-        validate_openai_reasoning(kwargs.get("config"), kwargs.get("messages"))
+        if not self._uses_responses:
+            validate_openai_chat_reasoning(kwargs.get("config"), kwargs.get("messages"))
         if self.recovery_policy is not None:
             yield from cloud_recovery.legacy_chunks(self, kwargs)
+            return
+        if self._uses_responses:
+            lines = _response_lines(self.client, self._responses_body(kwargs, True))
+            with closing(lines):
+                yield from stream_chunks(lines, kwargs["model"])
             return
         # Extract parameters from kwargs with defaults
         model = kwargs.get("model")
@@ -711,7 +818,6 @@ class OpenAIGateway(LLMGateway):
         object_model = kwargs.get("object_model", None)
         tools = kwargs.get("tools", None)
         config = kwargs.get("config", None)
-        validate_openai_reasoning(config, messages)
 
         # Use config if provided, otherwise use individual kwargs
         if config:
@@ -915,14 +1021,15 @@ class OpenAIGateway(LLMGateway):
 
     @timed_stream
     def complete_stream_events(
-        self, model: str, messages: list[LLMMessage], config: "CompletionConfig"
+        self, model: str, messages: list[LLMMessage], config: CompletionConfig
     ) -> Iterator[StreamEvent]:
         """
         Stream one turn as events, with terminal completion evidence.
 
-        Sends one streaming request with no tools, no retries and
-        ``stream_options: {"include_usage": true}``. The turn completes only when the
-        provider reports ``finish_reason: "stop"`` and then sends ``data: [DONE]``.
+        Sends one streaming request with no tools and no retries. On Responses, the turn
+        completes only with a ``response.completed`` event whose reply finished normally.
+        On Chat Completions, it completes only when the provider reports
+        ``finish_reason: "stop"`` and then sends ``data: [DONE]``.
         Closing the generator closes the HTTP request.
 
         Parameters
@@ -939,20 +1046,26 @@ class OpenAIGateway(LLMGateway):
         StreamEvent
             Content events followed by exactly one terminal event.
         """
-        if not self.model_registry.get_model_capabilities(model).supports_streaming:
-            yield StreamError(
-                reason=StreamErrorReason.STREAM_EVENTS_UNSUPPORTED,
-                detail=f"Model {model} does not support streaming",
+        if self._uses_responses:
+            body = openai_responses.request_body(model, messages, config)
+            lines = self.stream_transport.response_lines(body)
+            events = stream_events(lines, model)
+        else:
+            if not self.model_registry.get_model_capabilities(model).supports_streaming:
+                yield StreamError(
+                    reason=StreamErrorReason.STREAM_EVENTS_UNSUPPORTED,
+                    detail=f"Model {model} does not support streaming",
+                )
+                return
+            body = self._stream_body(
+                self._adapted_stream_args(model, messages, config), config
             )
-            return
-        body = self._stream_body(
-            self._adapted_stream_args(model, messages, config), config
-        )
-        body["stream_options"] = {"include_usage": True}
-        lines = self.stream_transport.stream_lines(body)
+            body["stream_options"] = {"include_usage": True}
+            lines = self.stream_transport.stream_lines(body)
+            events = parse_openai_stream(lines)
         try:
             with closing(lines):
-                yield from parse_openai_stream(lines)
+                yield from events
         except APIStatusError as e:
             yield StreamError(
                 reason=StreamErrorReason.PROVIDER_ERROR,
@@ -962,9 +1075,9 @@ class OpenAIGateway(LLMGateway):
             yield StreamError(reason=StreamErrorReason.REQUEST_FAILED, detail=str(e))
 
     def _adapted_stream_args(
-        self, model: str, messages: list[LLMMessage], config: "CompletionConfig"
+        self, model: str, messages: list[LLMMessage], config: CompletionConfig
     ) -> dict:
-        validate_openai_reasoning(config, messages)
+        validate_openai_chat_reasoning(config, messages)
         args = {
             "model": model,
             "messages": messages,

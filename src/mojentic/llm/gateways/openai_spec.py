@@ -39,7 +39,9 @@ class DescribeOpenAIGateway:
                 monkeypatch.setenv("OPENAI_API_KEY", "environment-key")
                 monkeypatch.setenv("OPENAI_API_ENDPOINT", host + "/v1")
                 base_url = host + "/explicit" if explicit_host else None
-                gateway = OpenAIGateway(api_key=explicit_key, base_url=base_url)
+                gateway = OpenAIGateway(
+                    api_key=explicit_key, base_url=base_url, api="chat_completions"
+                )
                 terminal = list(
                     gateway.complete_stream_events(
                         "gpt-4o", [LLMMessage(content="hello")], CompletionConfig()
@@ -62,7 +64,7 @@ class DescribeOpenAIGateway:
             monkeypatch.delenv("OPENAI_API_ENDPOINT", raising=False)
             monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
 
-            gateway = OpenAIGateway(api_key="test-key")
+            gateway = OpenAIGateway(api_key="test-key", api="chat_completions")
 
             assert str(gateway.client.base_url) == "https://api.openai.com/v1/"
 
@@ -88,7 +90,9 @@ class DescribeStreamEvents:
     @pytest.fixture
     def gateway(self, mocker, transport):
         mocker.patch("mojentic.llm.gateways.openai.OpenAI")
-        return OpenAIGateway(api_key="k", stream_transport=transport)
+        return OpenAIGateway(
+            api_key="k", stream_transport=transport, api="chat_completions"
+        )
 
     @pytest.fixture
     def messages(self):
@@ -232,7 +236,7 @@ class DescribeOpenAIEmbeddings:
                 },
             )
 
-        gateway = OpenAIGateway(api_key="test-key")
+        gateway = OpenAIGateway(api_key="test-key", api="chat_completions")
         gateway.client.close()
         with OpenAI(
             api_key="test-key",

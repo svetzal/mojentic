@@ -11,10 +11,13 @@ from uuid import uuid4
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
+from mojentic.llm.completion_errors import (
+    IncompleteCompletionError,
+    incomplete_completion,
+)
 from mojentic.llm.gateways.models import LLMGatewayResponse
 from mojentic.llm.recovery import (
     Identity,
-    LengthTerminationError,
     Progress,
     RecoveryCall,
     RecoveryError,
@@ -280,6 +283,12 @@ class _Decoder:
         self.terminal = done
         return output, True
 
+    def incomplete_cause(self) -> IncompleteCompletionError:
+        """Explain a terminal frame that did not finish the completion."""
+        return incomplete_completion(
+            self.evidence.get("finish_reason", self.evidence.get("done_reason"))
+        )
+
     @staticmethod
     def metrics(frame: dict) -> StreamMetrics:
         values = {
@@ -501,15 +510,9 @@ class _StreamRecovery(_Recovery):
         events, accepted = decoder.events(frame, attempt)
         if not accepted:
             attempt.category, attempt.reason = "protocol", "invalid_response"
-            finish = decoder.evidence.get(
-                "finish_reason", decoder.evidence.get("done_reason")
+            self.terminal_failure = self.record_failure(
+                attempt, decoder.incomplete_cause()
             )
-            cause = (
-                LengthTerminationError("completion length limit reached")
-                if finish == "length"
-                else ValueError("incomplete stream finish")
-            )
-            self.terminal_failure = self.record_failure(attempt, cause)
         for event in events:
             await self.deliver(event, attempt)
         if not accepted:

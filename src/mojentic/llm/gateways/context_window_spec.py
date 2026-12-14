@@ -144,7 +144,9 @@ class DescribeContextWindowContract:
     )
     def should_lookup_only_exact_registry_entries_without_http(self, case):
         with metadata_server([]) as (host, requests):
-            gateway = OpenAIGateway(api_key="test-key", base_url=host + "/v1")
+            gateway = OpenAIGateway(
+                api_key="test-key", base_url=host + "/v1", api="chat_completions"
+            )
 
             result = gateway.get_model_context_window(case["model"])
 
@@ -231,7 +233,9 @@ class DescribeContextWindowContract:
             host,
             requests,
         ):
-            gateway = OpenAIGateway(api_key="test-key", base_url=host + "/v1")
+            gateway = OpenAIGateway(
+                api_key="test-key", base_url=host + "/v1", api="chat_completions"
+            )
             args = {
                 "model": model,
                 "messages": [LLMMessage(content="hello")],

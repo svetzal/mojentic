@@ -31,6 +31,8 @@ from pydantic import (
     model_validator,
 )
 
+from mojentic.llm.completion_errors import LengthTerminationError  # noqa: F401
+
 Result = TypeVar("Result")
 Timeout = httpx.Timeout | float | None
 
@@ -275,10 +277,6 @@ class CaptureError(Exception):
     def inspect_cause(self) -> Exception:
         """Return the original callback exception, which may contain secrets."""
         return self._original_cause
-
-
-class LengthTerminationError(ValueError):
-    """The provider ended output at its length limit rather than a safe finish."""
 
 
 def _jitter(ceiling: float) -> float:
@@ -615,6 +613,11 @@ class _Attempt(BaseModel):
                     }
                 )
             return
+        if self.provider == "openai" and isinstance(frame, dict) and "output" in frame:
+            from mojentic.llm.gateways.openai_responses import observed_output
+
+            self.progress = self.progress.model_copy(update=observed_output(frame))
+            return
         if self.provider in {"omlx", "openai"} and isinstance(frame, dict):
             choices = frame.get("choices")
             frame = choices[0] if isinstance(choices, list) and choices else {}
@@ -847,7 +850,7 @@ class _Recovery:
             response.raise_for_status()
             try:
                 frame = json.loads(attempt.raw)
-                if isinstance(frame, dict) and "error" in frame:
+                if isinstance(frame, dict) and frame.get("error") is not None:
                     attempt.category, attempt.reason = (
                         "provider_response",
                         "provider_error",

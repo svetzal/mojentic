@@ -312,6 +312,11 @@ class OMLXStreamRecovery(_StreamRecovery):
             return None
         raise ValueError("invalid SSE line")
 
+    @staticmethod
+    def frame(data: bytes) -> object:
+        """Decode the value of one data field."""
+        return "[DONE]" if data == b"[DONE]" else json.loads(data)
+
     def observe_chunk(
         self,
         lines: list[bytes],
@@ -328,7 +333,7 @@ class OMLXStreamRecovery(_StreamRecovery):
                 data = self.data(line)
                 if data is None:
                     continue
-                frame = "[DONE]" if data == b"[DONE]" else json.loads(data)
+                frame = self.frame(data)
                 attempt.read_error_code(frame)
                 if not observed:
                     decoder.observe(frame, attempt)
@@ -338,7 +343,7 @@ class OMLXStreamRecovery(_StreamRecovery):
         if pending and not decoder.pending_observed:
             try:
                 data = self.data(pending)
-                frame = json.loads(data) if data else None
+                frame = self.frame(data) if data else None
             except (ValueError, UnicodeDecodeError):
                 pass
             else:

@@ -28,7 +28,7 @@ def mock_openai_client():
 @pytest.fixture
 def gateway(mocker, mock_openai_client):
     mocker.patch("mojentic.llm.gateways.openai.OpenAI", return_value=mock_openai_client)
-    return OpenAIGateway(api_key="test_key")
+    return OpenAIGateway(api_key="test_key", api="chat_completions")
 
 
 @pytest.fixture

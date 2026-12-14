@@ -119,7 +119,9 @@ def verify_metadata(root: Path) -> None:
             assert (json.loads(actual[2]) if actual[2] else None) == case["request"][
                 "body"
             ]
-    gateway = OpenAIGateway(api_key="local", base_url="http://127.0.0.1:1/v1")
+    gateway = OpenAIGateway(
+        api_key="local", base_url="http://127.0.0.1:1/v1", api="chat_completions"
+    )
     assert gateway.get_model_context_window("gpt-4o").field == "registry"
     assert gateway.get_model_context_window("unknown-model") is None
     print("metadata: all provider cases and exact requests passed")

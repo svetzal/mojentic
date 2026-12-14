@@ -41,7 +41,9 @@ OPERATIONS = ["ordinary", "structured", "streaming"]
 
 
 def openai_gateway(host, api_key="private-key", **kwargs):
-    return DepthGateway(base_url=host + "/v1", api_key=api_key, **kwargs)
+    return DepthGateway(
+        base_url=host + "/v1", api_key=api_key, api="chat_completions", **kwargs
+    )
 
 
 class DepthGateway(OpenAIGateway):

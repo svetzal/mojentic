@@ -149,29 +149,53 @@ def validate_openai_reasoning(
     config: "CompletionConfig | None", messages: "list[LLMMessage] | None"
 ) -> None:
     """
-    Reject the reasoning controls that OpenAI has no native equivalent for.
+    Reject the reasoning controls that neither OpenAI API has an equivalent for.
 
     Parameters
     ----------
     config : CompletionConfig | None
-        Explicit request controls, when supplied.
+        The request controls, when supplied.
     messages : list[LLMMessage] | None
-        History to inspect for unsupported native assistant reasoning.
+        History to inspect for native reasoning text, which OpenAI does not accept.
 
     Raises
     ------
     ValueError
-        The effort Enabled, retained reasoning, an explicit profile or native
-        reasoning history is present.
+        The effort Enabled, an explicit profile or native reasoning text is present.
     """
     if config is not None and (
-        config.retain_reasoning
-        or config.reasoning_profile is not None
+        config.reasoning_profile is not None
         or config.reasoning_effort == ReasoningEffort.Enabled
     ):
         raise ValueError(
-            "OpenAI gateway does not support native reasoning retention, profiles "
+            "OpenAI gateway does not support native reasoning profiles "
             "or the effort 'enabled'"
         )
     if any(message.thinking is not None for message in messages or []):
         raise ValueError("OpenAI gateway does not support native reasoning history")
+
+
+def validate_openai_chat_reasoning(
+    config: "CompletionConfig | None", messages: "list[LLMMessage] | None"
+) -> None:
+    """
+    Reject the reasoning controls that Chat Completions has no equivalent for.
+
+    Parameters
+    ----------
+    config : CompletionConfig | None
+        The request controls, when supplied.
+    messages : list[LLMMessage] | None
+        History to inspect for native reasoning text.
+
+    Raises
+    ------
+    ValueError
+        Retained reasoning, or a control that neither OpenAI API supports.
+    """
+    if config is not None and config.retain_reasoning:
+        raise ValueError(
+            "Chat Completions does not support native reasoning retention. "
+            "Use the Responses API"
+        )
+    validate_openai_reasoning(config, messages)

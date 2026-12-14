@@ -17,6 +17,9 @@ class LLMGateway:
     To create a new gateway, inherit from this class and implement the `complete` method.
     """
 
+    completion_api: str | None = None
+    """Which of a provider's completion APIs is used. The broker traces it under ``api``."""
+
     def get_model_context_window(self, model: str) -> ModelContextWindow | None:
         """Return advertised metadata, or None when discovery is unsupported.
 

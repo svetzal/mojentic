@@ -832,7 +832,9 @@ class DescribeStreamEvents:
         broker = LLMBroker(
             tokenizer=InProcessTokenizer(),
             model="gpt-4o",
-            gateway=OpenAIGateway(api_key="k", stream_transport=transport),
+            gateway=OpenAIGateway(
+                api_key="k", stream_transport=transport, api="chat_completions"
+            ),
             tracer=tracer,
         )
         events = broker.generate_stream_events(messages, correlation_id="c-1")
