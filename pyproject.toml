@@ -29,6 +29,7 @@ dependencies = [
     "urllib3>=2.7.0",
     "websockets>=17.1",
     "httpx>=0.29.0",
+    "httpx2>=2.0.0",
 ]
 
 [dependency-groups]

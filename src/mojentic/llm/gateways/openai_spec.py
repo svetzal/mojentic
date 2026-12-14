@@ -2,6 +2,7 @@ import json
 import math
 
 import httpx
+import httpx2
 import pytest
 from openai import APIStatusError, OpenAI
 
@@ -175,12 +176,13 @@ class DescribeStreamEvents:
             )
         ]
 
+    @pytest.mark.parametrize("client_library", [httpx, httpx2])
     def should_report_transport_failure_as_request_failed(
-        self, gateway, transport, messages
+        self, gateway, transport, messages, client_library
     ):
         def failing(body):
             yield 'data: {"choices":[{"delta":{"content":"Hi"}}]}'
-            raise httpx.ReadError("connection reset")
+            raise client_library.ReadError("connection reset")
 
         transport.stream_lines.side_effect = failing
 

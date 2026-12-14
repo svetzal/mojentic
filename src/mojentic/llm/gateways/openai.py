@@ -7,6 +7,7 @@ from itertools import islice
 from typing import TYPE_CHECKING, Optional
 
 import httpx
+import httpx2
 import numpy as np
 import structlog
 from openai import (
@@ -957,7 +958,7 @@ class OpenAIGateway(LLMGateway):
                 reason=StreamErrorReason.PROVIDER_ERROR,
                 detail={"status_code": e.status_code, "error": e.body},
             )
-        except (APIConnectionError, httpx.HTTPError) as e:
+        except (APIConnectionError, httpx.HTTPError, httpx2.HTTPError) as e:
             yield StreamError(reason=StreamErrorReason.REQUEST_FAILED, detail=str(e))
 
     def _adapted_stream_args(
