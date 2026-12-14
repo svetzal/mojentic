@@ -425,20 +425,35 @@ class DescribeMigrationFidelity:
         assert result.content == "answer"
         assert_controls(json.loads(requests[0][1]), "openai", {"temperature": expected})
 
-    def should_warn_and_drop_effort_for_non_reasoning_model(self, caplog):
-        with scripted_http([(200, {}, reply("openai", "complete"))]) as (
-            host,
-            requests,
-        ):
-            result = gateway_for("openai", host).complete(
-                model="gpt-4o",
-                messages=[LLMMessage(content="hello")],
-                config=CompletionConfig(reasoning_effort="high"),
-            )
+    @pytest.mark.parametrize("model", ["gpt-4o", "gpt-5", "not-registered"])
+    @pytest.mark.parametrize(
+        "effort, sent",
+        [
+            ("disabled", "none"),
+            ("low", "low"),
+            ("medium", "medium"),
+            ("high", "high"),
+            ("xhigh", "xhigh"),
+        ],
+    )
+    def should_send_every_native_effort_for_every_model(self, model, effort, sent):
+        config = CompletionConfig(reasoning_effort=effort)
+        messages = [LLMMessage(content="hello")]
+        with scripted_http(
+            [
+                (200, {}, reply("openai", "complete")),
+                (200, {}, reply("openai", "legacy")),
+                (200, {}, reply("openai", "events")),
+            ]
+        ) as (host, requests):
+            gateway = gateway_for("openai", host)
+            gateway.complete(model=model, messages=messages, config=config)
+            list(gateway.complete_stream(model=model, messages=messages, config=config))
+            list(gateway.complete_stream_events(model, messages, config))
 
-        assert result.content == "answer"
-        assert "reasoning_effort" not in json.loads(requests[0][1])
-        assert "does not support reasoning_effort" in caplog.text
+        assert [json.loads(body)["reasoning_effort"] for _, body, _ in requests] == [
+            sent
+        ] * 3
 
 
 def anthropic_reply(operation: str) -> bytes:

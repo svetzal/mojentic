@@ -61,7 +61,8 @@ class CompletionConfig(BaseModel):
     reasoning_effort : ReasoningEffort | None
         Disabled, Enabled, Low, Medium, High or XHigh. None leaves effort unspecified.
         Ollama sends exact booleans/levels; oMLX sends enable_thinking or reasoning_effort.
-        OpenAI retains legacy Low/Medium/High behavior and rejects new controls.
+        OpenAI sends "none" for Disabled and the level names unchanged, and rejects Enabled.
+        The provider decides what each model supports.
     reasoning_profile : ReasoningProfile | None
         Explicit caller-selected capabilities. Unsupported efforts/history raise ValueError
         during configuration validation. Model names never select a profile.

@@ -124,11 +124,32 @@ def reasoning_controls(
     return controls
 
 
+def openai_effort(effort: ReasoningEffort | None) -> str | None:
+    """
+    Translate an effort into the value OpenAI gives it, for every model.
+
+    Parameters
+    ----------
+    effort : ReasoningEffort | None
+        The explicit effort. None omits the control.
+
+    Returns
+    -------
+    str | None
+        ``"none"`` for Disabled, the effort's own name for the others.
+    """
+    if effort is None:
+        return None
+    return (
+        "none" if effort == ReasoningEffort.Disabled else ReasoningEffort(effort).value
+    )
+
+
 def validate_openai_reasoning(
     config: "CompletionConfig | None", messages: "list[LLMMessage] | None"
 ) -> None:
     """
-    Reject native history and new controls unsupported by the OpenAI gateway.
+    Reject the reasoning controls that OpenAI has no native equivalent for.
 
     Parameters
     ----------
@@ -140,16 +161,17 @@ def validate_openai_reasoning(
     Raises
     ------
     ValueError
-        New controls, explicit profiles or native reasoning history are present.
+        The effort Enabled, retained reasoning, an explicit profile or native
+        reasoning history is present.
     """
     if config is not None and (
         config.retain_reasoning
         or config.reasoning_profile is not None
-        or config.reasoning_effort
-        in (ReasoningEffort.Disabled, ReasoningEffort.Enabled, ReasoningEffort.XHigh)
+        or config.reasoning_effort == ReasoningEffort.Enabled
     ):
         raise ValueError(
-            "OpenAI gateway does not support native reasoning controls or profiles"
+            "OpenAI gateway does not support native reasoning retention, profiles "
+            "or the effort 'enabled'"
         )
     if any(message.thinking is not None for message in messages or []):
         raise ValueError("OpenAI gateway does not support native reasoning history")

@@ -34,7 +34,7 @@ from mojentic.llm.gateways.stream_events import (
 )
 from mojentic.llm.gateways.tokenizer_gateway import TokenizerGateway
 from mojentic.llm.model_context_window import ModelContextWindow
-from mojentic.llm.reasoning import validate_openai_reasoning
+from mojentic.llm.reasoning import openai_effort, validate_openai_reasoning
 from mojentic.llm.recovery import Capabilities, RecoveryCall, RecoveryPolicy
 from mojentic.llm.recovery_stream import RecoveryStreamEvent
 
@@ -214,7 +214,9 @@ class OpenAIGateway(LLMGateway):
             "tools": args.get("tools"),
             "temperature": config.temperature if config else args.get("temperature"),
             "max_tokens": config.max_tokens if config else args.get("max_tokens"),
-            "reasoning_effort": config.reasoning_effort if config else None,
+            "reasoning_effort": openai_effort(config.reasoning_effort)
+            if config
+            else None,
             "top_p": config.top_p if config else args.get("top_p"),
         }
         adapted = self._adapt_parameters_for_model(args["model"], controls)
@@ -427,27 +429,6 @@ class OpenAIGateway(LLMGateway):
                 )
                 adapted_args["temperature"] = default_temp
 
-        # Handle reasoning_effort for reasoning models
-        if (
-            "reasoning_effort" in adapted_args
-            and adapted_args["reasoning_effort"] is not None
-        ):
-            if capabilities.model_type == ModelType.REASONING:
-                # Keep reasoning_effort for reasoning models
-                logger.info(
-                    "Adding reasoning_effort parameter for reasoning model",
-                    model=model,
-                    reasoning_effort=adapted_args["reasoning_effort"],
-                )
-            else:
-                # Warn and remove for non-reasoning models
-                logger.warning(
-                    "Model does not support reasoning_effort, ignoring parameter",
-                    model=model,
-                    requested_reasoning_effort=adapted_args["reasoning_effort"],
-                )
-                adapted_args.pop("reasoning_effort", None)
-
         return adapted_args
 
     def _validate_model_parameters(self, model: str, args: dict) -> None:
@@ -543,7 +524,7 @@ class OpenAIGateway(LLMGateway):
             temperature = config.temperature
             num_ctx = config.num_ctx
             max_tokens = config.max_tokens
-            reasoning_effort = config.reasoning_effort
+            reasoning_effort = openai_effort(config.reasoning_effort)
         else:
             temperature = kwargs.get("temperature")
             num_ctx = kwargs.get("num_ctx")
@@ -736,7 +717,7 @@ class OpenAIGateway(LLMGateway):
             temperature = config.temperature
             num_ctx = config.num_ctx
             max_tokens = config.max_tokens
-            reasoning_effort = config.reasoning_effort
+            reasoning_effort = openai_effort(config.reasoning_effort)
         else:
             temperature = kwargs.get("temperature")
             num_ctx = kwargs.get("num_ctx")
@@ -991,7 +972,7 @@ class OpenAIGateway(LLMGateway):
             "temperature": config.temperature,
             "num_ctx": config.num_ctx,
             "max_tokens": config.max_tokens,
-            "reasoning_effort": config.reasoning_effort,
+            "reasoning_effort": openai_effort(config.reasoning_effort),
         }
         adapted_args = self._adapt_parameters_for_model(model, args)
         self._validate_model_parameters(model, adapted_args)

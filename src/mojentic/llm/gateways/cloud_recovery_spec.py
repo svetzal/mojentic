@@ -20,6 +20,11 @@ from mojentic.llm.gateways.omlx_recovery_spec import (
     stream,
 )
 from mojentic.llm.gateways.openai import OpenAIGateway
+from mojentic.llm.gateways.openai_model_registry import (
+    ModelCapabilities,
+    ModelType,
+    OpenAIModelRegistry,
+)
 from mojentic.llm.recovery import RecoveryCall, RecoveryError, RecoveryPolicy
 from scripts.inprocess_http import clock, unfinished_http, virtual_sleep
 
@@ -286,6 +291,13 @@ class DescribeCloudWireRecovery:
                     max_attempts=2,
                     base_delay=0,
                     wire_observer=captures.append,
+                ),
+            )
+            gateway.model_registry = OpenAIModelRegistry()
+            gateway.model_registry.register_model(
+                "o1-mini",
+                ModelCapabilities(
+                    model_type=ModelType.REASONING, supports_tools=False
                 ),
             )
             result = await gateway.complete_with_recovery(

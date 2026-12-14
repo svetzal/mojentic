@@ -338,15 +338,13 @@ class DescribeNativeReasoningWireContract:
     @pytest.mark.parametrize(
         "config",
         [
-            CompletionConfig(reasoning_effort="disabled"),
             CompletionConfig(reasoning_effort="enabled"),
-            CompletionConfig(reasoning_effort="xhigh"),
             CompletionConfig(retain_reasoning=True),
             CompletionConfig(reasoning_profile=ReasoningProfile.qwen3_8()),
         ],
     )
     @pytest.mark.parametrize("mode", ["ordinary", "stream", "events", "recovery"])
-    def should_reject_new_openai_controls_before_http(self, config, mode):
+    def should_reject_controls_openai_has_no_equivalent_for_before_http(self, config, mode):
         gateway = OpenAIGateway(
             api_key="unused",
             recovery_policy=RecoveryPolicy(

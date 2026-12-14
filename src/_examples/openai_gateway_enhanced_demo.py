@@ -32,7 +32,7 @@ def demonstrate_model_registry():
     print(f"   Chat models: {chat_models[:3]}...")  # Show first 3
 
     print("\n2. Model capability detection:")
-    for model in ["o1-mini", "gpt-4o"]:
+    for model in ["o4-mini", "gpt-4o"]:
         capabilities = registry.get_model_capabilities(model)
         token_param = capabilities.get_token_limit_param()
         print(
@@ -56,15 +56,15 @@ def demonstrate_parameter_adaptation():
     # This would normally require an API key, but we're just showing the adaptation logic
     gateway = OpenAIGateway("fake-key-for-demo")
 
-    print("\n1. Reasoning model parameter adaptation (o1-mini):")
+    print("\n1. Reasoning model parameter adaptation (o4-mini):")
     original_args = {
-        "model": "o1-mini",
+        "model": "o4-mini",
         "messages": [LLMMessage(role=MessageRole.User, content="Hello")],
         "max_tokens": 1000,
         "tools": [],  # Tools will be removed for reasoning models
     }
 
-    adapted_args = gateway._adapt_parameters_for_model("o1-mini", original_args)
+    adapted_args = gateway._adapt_parameters_for_model("o4-mini", original_args)
     print(
         f"   Original: max_tokens={original_args.get('max_tokens')}, "
         f"has_tools={'tools' in original_args}"
@@ -99,14 +99,14 @@ def demonstrate_model_validation():
 
     print("\n1. Validating parameters for reasoning model:")
     args = {
-        "model": "o1-mini",
+        "model": "o4-mini",
         "messages": [LLMMessage(role=MessageRole.User, content="Hello")],
         "max_tokens": 50000,  # High token count - will show warning
         "tools": [],  # Tools for reasoning model - will show warning
     }
 
     try:
-        gateway._validate_model_parameters("o1-mini", args)
+        gateway._validate_model_parameters("o4-mini", args)
         print("   Validation completed (check logs above for warnings)")
     except Exception as e:
         logging.getLogger(__name__).exception("Example operation failed")
@@ -138,14 +138,6 @@ def demonstrate_registry_extensibility():
         f"   o5-preview: type={capabilities.model_type.value}, supports_tools={capabilities.supports_tools}"
     )
 
-    print("\n2. Adding a new pattern for model detection:")
-    registry.register_pattern("claude", ModelType.CHAT)
-    print("   Registered 'claude' pattern for chat models")
-
-    # Test pattern matching
-    capabilities = registry.get_model_capabilities("claude-3-opus")
-    print(f"   claude-3-opus (inferred): type={capabilities.model_type.value}")
-
 
 if __name__ == "__main__":
     print("OpenAI Gateway Enhanced Infrastructure Demo")
@@ -163,5 +155,5 @@ if __name__ == "__main__":
     print("✓ Automatic parameter adaptation (max_tokens ↔ max_completion_tokens)")
     print("✓ Enhanced logging for debugging")
     print("✓ Parameter validation with helpful warnings")
-    print("✓ Pattern matching for unknown models")
+    print("✓ Exact entries only: a model name is never used to guess")
     print("✓ Comprehensive test coverage")

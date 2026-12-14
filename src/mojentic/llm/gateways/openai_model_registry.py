@@ -64,7 +64,6 @@ class OpenAIModelRegistry:
 
     def __init__(self):
         self._models: dict[str, ModelCapabilities] = {}
-        self._pattern_mappings: dict[str, ModelType] = {}
         self._initialize_default_models()
 
     def _initialize_default_models(self):
@@ -387,30 +386,12 @@ class OpenAIModelRegistry:
                 supports_responses_api=True,
             )
 
-        # Pattern mappings for unknown models - Updated 2026-05-21
-        # Note: more-specific gpt-5.x patterns are listed before the bare
-        # "gpt-5" pattern so they are matched first.
-        self._pattern_mappings = {
-            "o1": ModelType.REASONING,
-            "o3": ModelType.REASONING,
-            "o4": ModelType.REASONING,
-            "gpt-5.5": ModelType.REASONING,
-            "gpt-5.4": ModelType.REASONING,
-            "gpt-5.3": ModelType.REASONING,
-            "gpt-5.2": ModelType.REASONING,
-            "gpt-5.1": ModelType.REASONING,
-            "gpt-5": ModelType.REASONING,  # GPT-5 is a reasoning model
-            "gpt-4": ModelType.CHAT,
-            "gpt-4.1": ModelType.CHAT,
-            "gpt-3.5": ModelType.CHAT,
-            "chatgpt": ModelType.CHAT,
-            "text-embedding": ModelType.EMBEDDING,
-            "text-moderation": ModelType.MODERATION,
-        }
-
     def get_model_capabilities(self, model_name: str) -> ModelCapabilities:
         """
-        Get the capabilities for a specific model.
+        Get the capabilities registered for exactly this model name.
+
+        The name is never used to guess a capability. An unregistered model gets the
+        defaults of a chat model, so its token limit is sent as ``max_tokens``.
 
         Parameters
         ----------
@@ -422,73 +403,13 @@ class OpenAIModelRegistry:
         ModelCapabilities
             The capabilities for the model.
         """
-        # Direct lookup first
         if model_name in self._models:
             return self._models[model_name]
 
-        # Pattern matching for unknown models
-        model_lower = model_name.lower()
-        for pattern, model_type in self._pattern_mappings.items():
-            if pattern in model_lower:
-                logger.warning(
-                    "Using pattern matching for unknown model",
-                    model=model_name,
-                    pattern=pattern,
-                    inferred_type=model_type.value,
-                )
-                # Return default capabilities for the inferred type
-                return self._get_default_capabilities_for_type(model_type)
-
-        # Default to chat model if no pattern matches
         logger.warning(
-            "Unknown model, defaulting to chat model capabilities", model=model_name
+            "Unregistered model, using the defaults of a chat model", model=model_name
         )
-        return self._get_default_capabilities_for_type(ModelType.CHAT)
-
-    def _get_default_capabilities_for_type(
-        self, model_type: ModelType
-    ) -> ModelCapabilities:
-        """Get default capabilities for a model type."""
-        if model_type == ModelType.REASONING:
-            return ModelCapabilities(
-                model_type=ModelType.REASONING,
-                supports_tools=False,
-                supports_streaming=False,
-                supports_vision=False,
-                supports_chat_api=True,
-                supports_completions_api=False,
-                supports_responses_api=False,
-            )
-        elif model_type == ModelType.CHAT:
-            return ModelCapabilities(
-                model_type=ModelType.CHAT,
-                supports_tools=True,
-                supports_streaming=True,
-                supports_vision=False,
-                supports_chat_api=True,
-                supports_completions_api=False,
-                supports_responses_api=False,
-            )
-        elif model_type == ModelType.EMBEDDING:
-            return ModelCapabilities(
-                model_type=ModelType.EMBEDDING,
-                supports_tools=False,
-                supports_streaming=False,
-                supports_vision=False,
-                supports_chat_api=False,
-                supports_completions_api=False,
-                supports_responses_api=False,
-            )
-        else:  # MODERATION
-            return ModelCapabilities(
-                model_type=ModelType.MODERATION,
-                supports_tools=False,
-                supports_streaming=False,
-                supports_vision=False,
-                supports_chat_api=False,
-                supports_completions_api=False,
-                supports_responses_api=False,
-            )
+        return ModelCapabilities(model_type=ModelType.CHAT)
 
     def is_reasoning_model(self, model_name: str) -> bool:
         """
@@ -533,20 +454,6 @@ class OpenAIModelRegistry:
         logger.info(
             "Registered new model", model=model_name, type=capabilities.model_type.value
         )
-
-    def register_pattern(self, pattern: str, model_type: ModelType):
-        """
-        Register a pattern for inferring model types.
-
-        Parameters
-        ----------
-        pattern : str
-            The pattern to match in model names.
-        model_type : ModelType
-            The type to infer for matching models.
-        """
-        self._pattern_mappings[pattern] = model_type
-        logger.info("Registered new pattern", pattern=pattern, type=model_type.value)
 
 
 # Global registry instance

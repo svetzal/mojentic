@@ -180,11 +180,14 @@ class DescribeOpenAIGatewayIntegration:
             Then it should correctly classify them
             """
             # Test reasoning models
-            assert openai_gateway._is_reasoning_model("o1-preview") is True
-            assert openai_gateway._is_reasoning_model("o1-mini") is True
+            assert openai_gateway._is_reasoning_model("o3-mini") is True
+            assert openai_gateway._is_reasoning_model("o1-pro") is True
             assert openai_gateway._is_reasoning_model("o4-mini") is True
             assert openai_gateway._is_reasoning_model("o1") is True
-            assert openai_gateway._is_reasoning_model("o4") is True
+            assert openai_gateway._is_reasoning_model("gpt-5") is True
+
+            # An unregistered name is never used to guess
+            assert openai_gateway._is_reasoning_model("o1-preview") is False
 
             # Test chat models
             assert openai_gateway._is_reasoning_model("gpt-4o") is False
@@ -199,12 +202,12 @@ class DescribeOpenAIGatewayIntegration:
             Then it should convert max_tokens to max_completion_tokens
             """
             original_args = {
-                'model': 'o1-mini',
+                'model': 'o4-mini',
                 'messages': [LLMMessage(role=MessageRole.User, content="Hello")],
                 'max_tokens': 1000
             }
 
-            adapted_args = openai_gateway._adapt_parameters_for_model('o1-mini', original_args)
+            adapted_args = openai_gateway._adapt_parameters_for_model('o4-mini', original_args)
 
             assert 'max_tokens' not in adapted_args
             assert 'max_completion_tokens' in adapted_args
@@ -235,11 +238,11 @@ class DescribeOpenAIGatewayIntegration:
             Then it should not add any token limit parameters
             """
             original_args = {
-                'model': 'o1-mini',
+                'model': 'o4-mini',
                 'messages': [LLMMessage(role=MessageRole.User, content="Hello")]
             }
 
-            adapted_args = openai_gateway._adapt_parameters_for_model('o1-mini', original_args)
+            adapted_args = openai_gateway._adapt_parameters_for_model('o4-mini', original_args)
 
             assert 'max_tokens' not in adapted_args
             assert 'max_completion_tokens' not in adapted_args
@@ -254,8 +257,8 @@ class DescribeOpenAIGatewayIntegration:
             assert openai_gateway.model_registry is not None
 
             # Test reasoning model detection via registry
-            assert openai_gateway._is_reasoning_model("o1-preview") is True
-            assert openai_gateway._is_reasoning_model("o1-mini") is True
+            assert openai_gateway._is_reasoning_model("o3-mini") is True
+            assert openai_gateway._is_reasoning_model("o1-pro") is True
             assert openai_gateway._is_reasoning_model("gpt-4o") is False
 
         def should_validate_parameters_before_api_call(self, openai_gateway):
@@ -266,13 +269,13 @@ class DescribeOpenAIGatewayIntegration:
             """
             # This test checks that validation occurs (exact behavior depends on implementation)
             args = {
-                'model': 'o1-mini',
+                'model': 'o4-mini',
                 'messages': [LLMMessage(role=MessageRole.User, content="Hello")],
                 'max_tokens': 100000  # Exceeds typical limits
             }
 
             # Should not raise an exception for validation (warnings are okay)
-            openai_gateway._validate_model_parameters('o1-mini', args)
+            openai_gateway._validate_model_parameters('o4-mini', args)
 
         def should_handle_unknown_models_gracefully(self, openai_gateway):
             """

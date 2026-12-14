@@ -2,6 +2,8 @@
 Tests for the OpenAI Model Registry system.
 """
 
+import pytest
+
 from mojentic.llm.gateways.openai_model_registry import (
     ModelCapabilities,
     ModelType,
@@ -44,7 +46,7 @@ class DescribeOpenAIModelRegistry:
         """
         registry = OpenAIModelRegistry()
 
-        # Test known reasoning models (o1-mini removed, o1-preview uses pattern matching)
+        # Test known reasoning models
         assert registry.is_reasoning_model("o1") is True
         assert registry.is_reasoning_model("o3-mini") is True
         assert registry.is_reasoning_model("gpt-5") is True
@@ -56,22 +58,19 @@ class DescribeOpenAIModelRegistry:
         assert registry.is_reasoning_model("gpt-3.5-turbo") is False
         assert registry.is_reasoning_model("gpt-5-chat-latest") is False
 
-    def should_use_pattern_matching_for_unknown_models(self):
+    @pytest.mark.parametrize(
+        "model",
+        ["o1-super-new", "o3-future", "gpt-5.5-turbo-preview", "gpt-4-future", "xyz"],
+    )
+    def should_not_guess_from_the_name_of_an_unregistered_model(self, model):
         """
-        Given an unknown model name that matches a pattern
+        Given a model name that is not registered, even one like a registered name
         When getting model capabilities
-        Then it should infer the correct model type
+        Then it should return the defaults of a chat model
         """
-        registry = OpenAIModelRegistry()
+        capabilities = OpenAIModelRegistry().get_model_capabilities(model)
 
-        # Test unknown reasoning model
-        capabilities = registry.get_model_capabilities("o1-super-new")
-        assert capabilities.model_type == ModelType.REASONING
-        assert capabilities.get_token_limit_param() == "max_completion_tokens"
-
-        # Test unknown chat model
-        capabilities = registry.get_model_capabilities("gpt-4-future")
-        assert capabilities.model_type == ModelType.CHAT
+        assert capabilities == ModelCapabilities(model_type=ModelType.CHAT)
         assert capabilities.get_token_limit_param() == "max_tokens"
 
     def should_return_correct_token_limit_parameters(self):
@@ -111,31 +110,6 @@ class DescribeOpenAIModelRegistry:
         assert retrieved_capabilities.model_type == ModelType.REASONING
         assert retrieved_capabilities.supports_tools is True
         assert retrieved_capabilities.max_output_tokens == 50000
-
-    def should_allow_registering_new_patterns(self):
-        """
-        Given a new pattern for model type inference
-        When registering it in the registry
-        Then it should be used for unknown models matching the pattern
-        """
-        registry = OpenAIModelRegistry()
-
-        registry.register_pattern("claude", ModelType.CHAT)
-
-        capabilities = registry.get_model_capabilities("claude-3-opus")
-        assert capabilities.model_type == ModelType.CHAT
-
-    def should_handle_completely_unknown_models(self):
-        """
-        Given a completely unknown model name with no matching patterns
-        When getting model capabilities
-        Then it should default to chat model capabilities
-        """
-        registry = OpenAIModelRegistry()
-
-        capabilities = registry.get_model_capabilities("completely-unknown-model-xyz")
-        assert capabilities.model_type == ModelType.CHAT
-        assert capabilities.get_token_limit_param() == "max_tokens"
 
     def should_provide_global_registry_instance(self):
         """
@@ -339,23 +313,6 @@ class DescribeGPT54And55Models:
             assert caps.supports_chat_api is True
             assert caps.supports_completions_api is False
             assert caps.supports_responses_api is True
-
-    def should_pattern_match_unknown_gpt54_and_gpt55_variants_as_reasoning(self):
-        """
-        Given unknown GPT-5.3/5.4/5.5 variant names
-        When getting their capabilities
-        Then they should resolve to reasoning models via pattern matching
-        """
-        registry = OpenAIModelRegistry()
-
-        for model in (
-            "gpt-5.3-future",
-            "gpt-5.4-experimental",
-            "gpt-5.5-turbo-preview",
-        ):
-            caps = registry.get_model_capabilities(model)
-            assert caps.model_type == ModelType.REASONING
-            assert caps.get_token_limit_param() == "max_completion_tokens"
 
 
 class DescribeAPIEndpointSupport:
