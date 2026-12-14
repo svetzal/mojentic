@@ -1,36 +1,15 @@
 # Mojentic Python — Project Guidance
 
-## Owner-authorized 3.0.0 scope
+## 4.0.0 scope
 
-**Release authorized (Stacey, 2026-10-18).** All six ports passed their 3.0.0 readiness self-assessments and CI on `main`. Publish 3.0.0 now through `foundry release <port> --bump major`, following this file's normal release process. For this release, this lifts the coordinated release hold and any instruction in this section not to bump the version, tag or publish. The CHANGELOG `Unreleased` section becomes the 3.0.0 entry.
+The scope, the rules for every port and the release process for 4.0.0 are in
+[../RELEASE-4.0.0.md](../RELEASE-4.0.0.md). Elixir is the reference port: it lands
+first, and the other ports follow its behaviour where a contract is silent.
 
-Stacey authorized the coordinated 3.0.0 initiative on October 15, 2026.
-The binding owner scope is [../RELEASE-3.0.0.md](../RELEASE-3.0.0.md): complete
-transient recovery including the October 12 amendment, native reasoning, model
-metadata and request fidelity, and the identified audit fixes across all ports.
-The initiative brief records this authorization; the former 2.1.0 release
-preparation authorization is obsolete.
-
-The owner-authorized initiative covers the complete scope above. This Foundry
-correction implements MODEL-METADATA-2026-10.md section 2: client-measured
-first-token timing on existing supported streaming routes. Consult
-`ts-stream-first-token-v1` read-only as the behavioral reference; do not require
-another port's executable snapshot. Record verified and unverified decisions
-in CONFORMANCE-3.0.0.md.
-
-The October 17 library self-validation policy supersedes older requirements
-here and in historical conformance evidence for external/counterpart checks of
-an unreleased library. Validate through public APIs, binding contracts and
-fixtures, production gateways against in-process HTTP transports, and a fresh installation
-of the packaged artifact. Dependents verify when adopting a released version.
-Changed boundaries between running applications/services still require both
-sides to verify the same versioned executable contracts in separately authorized
-repositories. Preserve the coordinated publication hold until all six ports
-satisfy owner scope and the owner authorizes release.
-
-Foundry owns Git finalization for this task: leave changes in this worktree;
-do not commit, push, merge, rebase, tag, publish, or bump versions. Run all
-.hone-gates.json gates and applicable quality checks before handoff.
+- [../OPENAI-RESPONSES.md](../OPENAI-RESPONSES.md) is binding. Report a gap or an
+  ambiguity. Do not decide a contract change here.
+- Run every gate in `.hone-gates.json` before you push.
+- Do not bump the version, tag or publish until all six ports are ready.
 
 Why this project exists and what problem does it solve: @CHARTER.md
 
@@ -56,7 +35,7 @@ Mojentic is an agentic framework providing simple and flexible LLM interaction c
 **LLMGateway** (`mojentic.llm.gateways.llm_gateway.LLMGateway`) is the base abstraction for LLM providers:
 - Implement `complete()` method for new providers
 - Current implementations: OpenAIGateway, OllamaGateway, AnthropicGateway
-- OpenAI gateway handles model-specific parameter limitations automatically (GPT-5, o1/o3/o4 series)
+- OpenAIGateway uses the Responses API. `api="chat_completions"` selects the legacy API, which adapts parameters from exact model registry entries
 
 **Message Handling**:
 - `LLMMessage` model defines message structure with role, content, tool_calls, image_paths
