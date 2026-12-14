@@ -21,8 +21,7 @@ The model's `parameters` text may supply `model_num_ctx`; this does not replace
 the advertised window. oMLX uses its configured host and API key for
 `GET /v1/models`, matches the exact model ID, and reads `max_model_len`.
 OpenAI uses only exact entries in its local model registry, with `field="registry"`,
-and sends no request. Unknown OpenAI models return `None` even if completion's
-existing pattern fallback recognizes their names. Other gateways return `None`.
+and sends no request. Unknown OpenAI models return `None`. Other gateways return `None`.
 
 HTTP discovery raises `httpx.TransportError` when the server cannot be reached,
 `httpx.HTTPStatusError` for non-success status (including unknown-model 404), and

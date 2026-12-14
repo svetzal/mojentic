@@ -9,10 +9,9 @@ Mojentic is a framework that provides a simple and flexible way to interact with
 ## 🚀 Features
 
 - **LLM Integration**: Support for multiple LLM providers (OpenAI, Ollama, Anthropic, oMLX)
-- **Native Reasoning**: Distinct effort controls, explicit model profiles and opt-in assistant reasoning history for Ollama/oMLX. See [reasoning controls and migration](docs/reasoning_effort.md).
+- **Native Reasoning**: The same effort controls for every provider, explicit model profiles for Ollama/oMLX, and opt-in reasoning history for Ollama, oMLX and OpenAI. See [reasoning controls and migration](docs/reasoning_effort.md).
 - **Context Discovery**: Read provider-advertised model windows from Ollama/oMLX or exact OpenAI registry entries, with a pure effective-window helper. See [context windows](docs/model_context_window.md).
-- **Latest OpenAI Models**: Full support for GPT-5, GPT-4.1, and all reasoning models (o1, o3, o4 series)
-- **Automatic Model Adaptation**: Seamless parameter handling across different OpenAI model types
+- **OpenAI Responses API**: Tools and reasoning together on OpenAI's reasoning models, with Chat Completions as the legacy choice. See the [OpenAI guide](docs/openai.md).
 - **Structured Output**: Generate structured data from LLM responses using Pydantic models
 - **Tools Integration**: Utilities for date resolution, image analysis, and more
 - **Multi-modal Capabilities**: Process and analyze images alongside text
@@ -59,7 +58,7 @@ from mojentic.llm.gateways.models import LLMMessage
 from mojentic.llm.tools.date_resolver import ResolveDateTool
 from pydantic import BaseModel, Field
 
-# Initialize with OpenAI (supports all models including GPT-5, GPT-4.1, reasoning models)
+# Initialize with OpenAI
 openai_llm = LLMBroker(model="gpt-5", gateway=OpenAIGateway(api_key="your_api_key"))
 # Or use other models: "gpt-4o", "gpt-4.1", "o1-mini", "o3-mini", etc.
 
@@ -100,6 +99,7 @@ OpenAIGateway now supports environment-variable defaults so you can get started 
 
 - If you omit `api_key`, it will use the `OPENAI_API_KEY` environment variable.
 - If you omit `base_url`, it will use the `OPENAI_API_ENDPOINT` environment variable (useful for custom endpoints like Azure/OpenAI-compatible proxies).
+- For a server that has only Chat Completions, set `OpenAIGateway(api="chat_completions")`. The default is the Responses API, with any base URL.
 - Precedence: values you pass explicitly to `OpenAIGateway(api_key=..., base_url=...)` always override environment variables.
 
 Examples:
@@ -125,18 +125,16 @@ llm = LLMBroker(
 
 ## 🤖 OpenAI Model Support
 
-The framework automatically handles parameter differences between model types, so you can switch between any models without code changes.
+`OpenAIGateway` uses the Responses API. It sends each control that you set, for every
+model, and OpenAI decides what the model supports. Some reasoning models reject
+`temperature`, and the HTTP 400 is then the error.
 
-### Model-Specific Limitations
+With the legacy Chat Completions API, the gateway uses its model registry to choose between
+`max_tokens` and `max_completion_tokens` and to correct a fixed temperature. It never
+guesses from a model's name.
 
-Some models have specific parameter restrictions that are automatically handled:
-
-- **GPT-5 Series**: Only supports `temperature=1.0` when explicitly requested. Other temperature values are automatically adjusted with a warning.
-- **o1 & o4 Series**: Only supports `temperature=1.0` when explicitly requested. Other temperature values are automatically adjusted with a warning.
-- **o3 Series**: Does not support the `temperature` parameter at all. The parameter is automatically removed with a warning.
-- **All Reasoning Models** (o1, o3, o4, GPT-5): Use `max_completion_tokens` instead of `max_tokens`, and have limited tool support.
-
-The framework will automatically adapt parameters and log warnings when unsupported values are provided.
+See the [OpenAI guide](docs/openai.md) for the two APIs, reasoning between requests, finish
+reasons and errors.
 
 In 3.0, temperature, context and output limits default to `None` and stay off the
 wire. Use `max_tokens` as the only output control; `num_predict` is only Ollama's

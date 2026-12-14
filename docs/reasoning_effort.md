@@ -4,14 +4,22 @@
 values also work. Leaving `reasoning_effort=None` sends no reasoning control;
 this does not mean reasoning is disabled or imply equivalent provider defaults.
 
-| Effort | Ollama | oMLX |
-| --- | --- | --- |
-| `Disabled` | `think: false` | `enable_thinking: false` |
-| `Enabled` | `think: true` | `enable_thinking: true` |
-| `Low` | `think: "low"` | `reasoning_effort: "low"` |
-| `Medium` | `think: "medium"` | `reasoning_effort: "medium"` |
-| `High` | `think: "high"` | `reasoning_effort: "high"` |
-| `XHigh` | `think: "xhigh"` | `reasoning_effort: "xhigh"` |
+| Effort | Ollama | oMLX | OpenAI | Anthropic |
+| --- | --- | --- | --- | --- |
+| `Disabled` | `think: false` | `enable_thinking: false` | `none` | `thinking: {"type": "disabled"}` |
+| `Enabled` | `think: true` | `enable_thinking: true` | rejected | `thinking: {"type": "adaptive"}` |
+| `Low` | `think: "low"` | `reasoning_effort: "low"` | `low` | `output_config.effort: "low"` |
+| `Medium` | `think: "medium"` | `reasoning_effort: "medium"` | `medium` | `output_config.effort: "medium"` |
+| `High` | `think: "high"` | `reasoning_effort: "high"` | `high` | `output_config.effort: "high"` |
+| `XHigh` | `think: "xhigh"` | `reasoning_effort: "xhigh"` | `xhigh` | `output_config.effort: "xhigh"` |
+
+OpenAI gets the value as `reasoning.effort` on the Responses API, and as
+`reasoning_effort` on Chat Completions.
+
+A gateway sends the control for every model. It never drops a control, replaces it, or
+looks at the model name. The provider decides what each model supports, and its HTTP 400
+is the error. Remove the setting for a model that does not support it. When a provider has
+no equivalent, the gateway raises `ValueError` before the request.
 
 These controls apply to ordinary, streaming, recovery and structured output.
 Structured JSON remains in content/object; reasoning stays separate.
@@ -36,7 +44,14 @@ model identifier or alias. A custom `ReasoningProfile` declares `name`,
 retention fail before HTTP. Without a profile the gateway forwards exact controls
 and the provider decides model support.
 
+OpenAI and Anthropic reject an explicit profile. They also reject messages that carry
+`thinking`.
+
 ## Native history and tool continuation
+
+This section applies to Ollama and oMLX. OpenAI keeps reasoning in another form; see
+[the OpenAI guide](openai.md#reasoning-between-requests). Anthropic returns its thinking
+text in `thinking`, and does not accept `retain_reasoning`.
 
 Gateway responses expose native reasoning in `LLMGatewayResponse.thinking`.
 Assistant history uses `LLMMessage.thinking`; visible text stays in `content`,
@@ -65,12 +80,13 @@ exact strings. Qwen3.8 callers should choose its explicit profile and a supporte
 level rather than Enabled. Ollama ordinary tool arguments now retain JSON types,
 and assistant history includes every tool call in its original order.
 
-OpenAI retains existing Low/Medium/High handling and model parameter adaptation.
-It rejects Disabled, Enabled, XHigh, explicit profiles, retention and native
-assistant history with `ValueError`; it does not accept the oMLX extension.
-Existing temperature/token defaults and deprecated individual keyword arguments
-are unchanged by this reasoning correction. Metadata/request fidelity is separate
-3.0.0 work.
+## Migration to 4.0
+
+- OpenAI accepts `Disabled` and `XHigh`. Both raised `ValueError` before.
+- OpenAI gets `Low`, `Medium` and `High` for every model. The gateway dropped them with a
+  warning for a model that it did not know as a reasoning model.
+- Anthropic gets every effort. The gateway dropped them with a warning before.
+- Anthropic rejects `retain_reasoning`, a profile and messages that carry `thinking`.
 
 Local tests execute `native-reasoning-v1` through public gateway HTTP and broker
 continuations. External consumers and live model servers have not verified this

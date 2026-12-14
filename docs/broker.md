@@ -114,6 +114,9 @@ OpenAIGateway supports environment-variable defaults so you don’t need to hard
 - If you omit `base_url`, it will use the `OPENAI_API_ENDPOINT` environment variable (useful for custom endpoints like Azure or OpenAI-compatible proxies).
 - Precedence: values you pass explicitly to `OpenAIGateway(api_key=..., base_url=...)` always override environment variables.
 
+The gateway uses the OpenAI Responses API. For a server that has only Chat Completions, set
+`api="chat_completions"`. See the [OpenAI guide](openai.md).
+
 Examples:
 
 ```py { linenums=1 }
@@ -139,8 +142,8 @@ llm = LLMBroker(
 
 [oMLX](https://github.com/jundot/omlx) is an LLM server for Apple Silicon. It speaks
 the OpenAI chat completions protocol, but use `OMLXGateway` rather than pointing
-`OpenAIGateway` at it. The OpenAI gateway rewrites requests for model names it does not
-know, drops `reasoning_content`, and chunks embeddings with the OpenAI tokenizer.
+`OpenAIGateway` at it. The OpenAI gateway uses the Responses API by default, rejects
+native reasoning text, and chunks embeddings with the OpenAI tokenizer.
 `OMLXGateway` sends your configuration as you wrote it.
 
 ```py { linenums=1 }
@@ -263,7 +266,7 @@ response = llm.generate(messages, config=config)
 - **top_k** (int | None): Sampling candidates; Ollama, oMLX and Anthropic. Default: None
 - **reasoning_effort** (`ReasoningEffort` | None): Distinct disabled/enabled/low/medium/high/xhigh controls. Default: None (unspecified)
 - **reasoning_profile** (`ReasoningProfile` | None): Caller-selected effort/history capabilities, validated before requests. Default: None
-- **retain_reasoning** (bool): Keep completed native reasoning in broker tool continuations for Ollama/oMLX. Default: False
+- **retain_reasoning** (bool): Keep completed native reasoning in broker tool continuations for Ollama/oMLX, and across `ChatSession` turns for the OpenAI Responses API. Default: False
 - **response_format** (`ResponseFormat` | None): Output format to request from the provider. Default: None
 
 For details on reasoning effort, see [Reasoning Effort Control](reasoning_effort.md).
@@ -285,12 +288,14 @@ schema_mode = CompletionConfig(response_format=ResponseFormat(
 ))
 ```
 
-| Value | OpenAI request | Ollama request |
+| Value | OpenAI Chat Completions request | Ollama request |
 | ----- | -------------- | -------------- |
 | `None` | unchanged | unchanged |
 | `ResponseFormat(type="text")` | `response_format: {"type": "text"}` | no `format` |
 | `ResponseFormat(type="json_object")` | `response_format: {"type": "json_object"}` | `format: "json"` |
 | `ResponseFormat(type="json_object", json_schema=s)` | `response_format: {"type": "json_schema", "json_schema": {"name": "response", "schema": s}}` | `format: s` |
+
+The OpenAI Responses API gets the same formats under `text.format`.
 
 This records what you asked for. It does not prove that the provider enforced
 the format, so validate the returned content yourself. `generate_object()` keeps
@@ -348,11 +353,12 @@ accepted, including for system and tool messages.
 
 Omitted controls and explicit `None` leave provider settings intact. Temperature
 `0` is sent. `max_tokens` maps to Ollama's `options.num_predict`, OpenAI's
-`max_tokens` (or `max_completion_tokens` for reasoning models), and oMLX/Anthropic's
-`max_tokens`. `num_predict` is no longer a public setting or unlimited sentinel.
-OpenAI rewrites an explicitly requested temperature to a fixed model's registered
-value; an unspecified temperature stays absent. Unsupported reasoning effort is
-warned about and dropped, subject to the native reasoning validation rules.
+`max_output_tokens` (on Chat Completions, `max_tokens` or `max_completion_tokens`), and
+oMLX/Anthropic's `max_tokens`. `num_predict` is no longer a public setting or unlimited sentinel.
+The OpenAI Responses API gets the temperature that you set. On Chat Completions, an
+explicitly requested temperature becomes a fixed model's registered value. An
+unspecified temperature stays absent. Reasoning effort is never dropped; see
+[reasoning controls](reasoning_effort.md).
 
 Anthropic requires `max_tokens`: an unset limit uses the registered output maximum,
 or 4096 for an unknown model. The initial registry covers Sonnet 4.5 and Haiku 4.5

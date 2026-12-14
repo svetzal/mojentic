@@ -1,8 +1,8 @@
-# OpenAI Gateway Infrastructure
+# OpenAI Model Registry
 
 ## Overview
 
-This document describes the model registry system implemented for the OpenAI gateway. The registry provides centralized management of OpenAI model capabilities, parameter requirements, and API endpoint support, enabling automatic parameter adaptation and compatibility handling across OpenAI's diverse model catalog.
+The registry serves the legacy Chat Completions API (`OpenAIGateway(api="chat_completions")`) and context-window lookup. The Responses API, which is the default, does not use it to build requests. See the [OpenAI guide](openai.md). The registry provides centralized management of OpenAI model capabilities, parameter requirements, and API endpoint support, enabling automatic parameter adaptation and compatibility handling across OpenAI's diverse model catalog.
 
 ## Problem Statement
 
@@ -28,8 +28,8 @@ openai.BadRequestError: Error code: 400 - {'error': {'message': "Unsupported par
 
 **Features:**
 - ✅ Pre-populated with 100+ known OpenAI models
-- ✅ Pattern matching for unknown models
-- ✅ Runtime registration of new models and patterns
+- ✅ Exact entries only. A model name is never used to guess
+- ✅ Runtime registration of new models
 - ✅ Automatic parameter name resolution (`get_token_limit_param()`)
 - ✅ Temperature validation and API endpoint awareness
 
@@ -108,12 +108,12 @@ Some models support multiple endpoints:
 - `gpt-4.1-nano`: Chat + Completions
 - `gpt-5.1`: Chat + Completions
 
-**Note**: The Mojentic gateway currently only uses the Chat API. The endpoint support flags are informational and used for future compatibility planning.
+**Note**: The endpoint support flags are informational. The gateway never selects an API from them. You select it with `api`.
 
 ## Model Classification
 
 ### Reasoning Models
-**Pattern**: o1*, o3*, o4*, gpt-5*
+**Family**: o1, o3, o4, gpt-5
 **Parameter**: `max_completion_tokens`
 **Tools/Streaming**: Most now support both (as of 2026-02-04 audit)
 **Exceptions**:
@@ -136,7 +136,7 @@ gpt-5-codex, codex-mini-latest
 ```
 
 ### Chat Models
-**Pattern**: gpt-4*, gpt-4.1*, gpt-3.5*
+**Family**: gpt-4, gpt-4.1, gpt-3.5
 **Parameter**: `max_tokens`
 **Tools/Streaming**: Generally supported
 **Exceptions**:
@@ -167,7 +167,7 @@ gpt-5-search-api
 ```
 
 ### Embedding Models
-**Pattern**: text-embedding*
+**Family**: text-embedding
 **Endpoint**: Embeddings API (`/v1/embeddings`)
 **Examples**: `text-embedding-3-large`, `text-embedding-3-small`, `text-embedding-ada-002`
 
@@ -176,9 +176,8 @@ gpt-5-search-api
 **Examples**: `babbage-002`, `davinci-002`
 
 ### Unknown Models
-**Fallback**: Pattern matching infers type based on name
-**Logging**: Pattern matching attempts logged for debugging
-**Default**: Chat model capabilities if no pattern matches
+**Default**: Chat model capabilities, with `max_tokens`. The gateway logs a warning.
+**Change it**: Register the model, or use the Responses API.
 
 ## Temperature Restrictions
 
@@ -260,9 +259,6 @@ registry.register_model("custom-model-v1", ModelCapabilities(
     supports_streaming=True,
     max_output_tokens=50000
 ))
-
-# Easy to add new patterns
-registry.register_pattern("custom", ModelType.CHAT)
 ```
 
 ### 5. Better Error Messages
@@ -276,7 +272,7 @@ ValueError: Reasoning model 'o1' requires 'max_completion_tokens' instead of 'ma
 ```python
 from mojentic.llm.gateways.openai import OpenAIGateway
 
-gateway = OpenAIGateway(api_key="your-key")
+gateway = OpenAIGateway(api_key="your-key", api="chat_completions")
 
 # Works automatically for both model types
 response = gateway.complete(
@@ -331,9 +327,6 @@ registry.register_model("gpt-6-preview", ModelCapabilities(
     supports_completions_api=False,
     supports_responses_api=True
 ))
-
-# Add new pattern for unknown models
-registry.register_pattern("gpt-6", ModelType.REASONING)
 ```
 
 ### Checking Model Lists
@@ -354,11 +347,10 @@ if registry.is_reasoning_model("gpt-5"):
 ## Migration Guide
 
 ### For Existing Code
-No changes required! The infrastructure is backward compatible and handles parameter adaptation automatically.
+4.0 removed `register_pattern` and the guess from a model's name. If you use Chat Completions with a reasoning model that is not in the registry, register the model with `register_model`.
 
 ### For New Models
-1. Add to the registry in `openai_model_registry.py`, OR
-2. Pattern matching will automatically classify models starting with known prefixes
+Register the model with `register_model`, or add it to `openai_model_registry.py`.
 
 ### For Debugging Issues
 1. Check logs for parameter adaptation messages
@@ -390,4 +382,4 @@ The OpenAI gateway infrastructure provides:
 - ✅ **Comprehensive testing** — Robust test coverage for reliability
 - ✅ **Backward compatibility** — Existing code continues to work
 
-This infrastructure ensures that users can work with any OpenAI model without worrying about parameter compatibility issues, while providing the flexibility to easily extend support for new models as they are released.
+For a model that is not registered, register it or use the Responses API.

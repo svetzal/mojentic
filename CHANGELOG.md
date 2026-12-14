@@ -7,7 +7,76 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes and migration
+
+1. **`OpenAIGateway` uses the OpenAI Responses API** (`/responses`). OpenAI's newer
+   reasoning models accept function tools only there. **If `base_url` or
+   `OPENAI_API_ENDPOINT` points to another OpenAI-compatible server, create the gateway
+   with `OpenAIGateway(api="chat_completions")`.** That setting sends the same requests
+   as 3.x, except for the reasoning changes below. The endpoint and the model name never
+   select the API. For OpenAI itself, on the Responses API:
+   - `usage` has `input_tokens` and `output_tokens` in place of `prompt_tokens` and
+     `completion_tokens`.
+   - `temperature`, `top_p` and `max_tokens` (as `max_output_tokens`) are sent for every
+     model. Some models reject `temperature`, and the HTTP 400 is the error. Remove the
+     setting for those models.
+   - Each request sets `store: false`.
+   - `LLMBroker.generate`, `generate_stream` and `generate_object`, and `ChatSession`,
+     raise `IncompleteCompletionError` for a truncated or refused reply. `generate` and
+     `generate_stream` returned the partial text before.
+2. **Reasoning effort is sent as you set it, on both OpenAI APIs.** `Disabled` sends
+   `none`, and `XHigh` sends `xhigh`. Both raised `ValueError` before. `Low`, `Medium` and
+   `High` are sent for every model. 3.x dropped them with a warning for a model that it
+   did not know as a reasoning model. Remove the setting for a model that does not support
+   it. `Enabled` still raises `ValueError`.
+3. **The OpenAI model registry does not guess from a model's name.**
+   `OpenAIModelRegistry.register_pattern` is removed. On Chat Completions, an unregistered
+   model gets `max_tokens`, also when its name contains `o1`, `o3`, `o4` or `gpt-5`. Use
+   `register_model` for such a model.
+4. **`AnthropicGateway` sends the reasoning effort.** `Disabled` and `Enabled` are sent as
+   `thinking`, and the levels as `output_config.effort`, for every model. 3.x dropped them
+   with a warning. Remove the setting for a model that does not support it.
+   `retain_reasoning`, a reasoning profile and messages that carry `thinking` raise
+   `ValueError` before the request.
+
+### Added
+
+- `OpenAIGateway(api=...)`, with the values `"responses"` (the default) and
+  `"chat_completions"`.
+- `native_items` on `LLMMessage` and `LLMGatewayResponse` (`NativeItems`): the provider's
+  own record of an assistant turn, with its encrypted reasoning. The broker always sends
+  it back inside a tool loop, because without it the model loses its reasoning and the API
+  does not report that. If you edit an assistant message, set its `native_items` to `None`.
+- `ChatSession` accepts `retain_reasoning=True` with the Responses API, and then keeps the
+  native items of the whole turn for later user turns.
+- `LLMBroker.generate_turn`, which runs the tool loop as `generate` does and returns the
+  whole last `LLMGatewayResponse`.
+- `IncompleteCompletionError`, `ProviderResponseError`, `InvalidResponseError` and
+  `IncompleteStreamError` in `mojentic.llm`. `LengthTerminationError` is now an
+  `IncompleteCompletionError`.
+- Response metadata reports reasoning that the API did not use, under
+  `input_transformations`, and the gateway logs a warning. Retained reasoning without
+  `encrypted_content` raises `ValueError` before the request.
+- Trace events for LLM calls and responses record the OpenAI API in `metadata`, under
+  `api`. `LLMCallTracerEvent` has a new `metadata` field.
+- Recovery capabilities for the Responses API.
+- Anthropic thinking text in `LLMGatewayResponse.thinking`.
+- An [OpenAI guide](docs/openai.md), and the live example
+  `src/_examples/openai_responses_tools.py`.
+
 ### Fixed
+
+- A connection that drops in `OpenAIGateway.complete_stream_events` is a `StreamError`
+  again. The current OpenAI SDK raises `httpx2` errors, which the gateway did not catch.
+  `httpx2` is now a direct dependency.
+- A traced broker accepts a tool call reply that has no text, and a streamed tool call in
+  the provider's own form. Both raised a `ValidationError`.
+- `ChatSession` no longer starts a trimmed history with a tool result whose call was
+  removed. Providers reject such a history.
+- With recovery enabled, a successful reply that contains `"error": null` is no longer
+  reported as a provider error.
+- `AnthropicGateway` reads the text of a reply that starts with a thinking block, and
+  joins several text blocks.
 
 - `SimpleRecursiveAgent` now builds its chat session with its broker's tokenizer
   instead of loading a second default tiktoken encoding, so a broker configured

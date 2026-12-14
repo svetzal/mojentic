@@ -183,6 +183,30 @@ print()  # Newline after streaming completes
 
 The `send_stream()` method works just like `send()` for conversation management — it adds the user message to history before streaming, and records the full assembled response after the stream is consumed. Tools are handled transparently through the broker's recursive streaming.
 
+## OpenAI reasoning across turns
+
+On the OpenAI Responses API, a session can keep the model's encrypted reasoning for
+later user turns. Set `retain_reasoning`:
+
+```python
+from mojentic.llm import ChatSession, CompletionConfig, LLMBroker
+from mojentic.llm.gateways import OpenAIGateway
+
+session = ChatSession(
+    LLMBroker("gpt-6.2-sol", gateway=OpenAIGateway()),
+    config=CompletionConfig(retain_reasoning=True),
+)
+```
+
+The session then keeps every message of a turn with its native items. Without the
+setting, it keeps the messages and no native items. Inside one turn, the broker sends
+the reasoning back in both cases.
+
+Retained reasoning uses input tokens, and the session does not count them in
+`max_context`. When the session removes old messages to stay below `max_context`, the API
+can discard the reasoning that follows them. See
+[reasoning between requests](openai.md#reasoning-between-requests).
+
 ## Advanced Usage: Adding Tools
 
 You can enhance your chatbot by providing tools that the LLM can use:

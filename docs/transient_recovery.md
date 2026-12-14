@@ -246,23 +246,26 @@ caller-owned sensitive data.
 `gateway.recovery_capabilities()` exposes five documented endpoint facilities.
 The October 12 rule uses `supported` only for an explicitly documented facility,
 `unsupported` when the endpoint reference describes no such facility, and
-`unknown` for absent or ambiguous documentation. Inspection date: **2026-10-17**.
+`unknown` for absent or ambiguous documentation. Inspection dates: **2026-12-14** for
+the Responses API, **2026-10-17** for the others.
 
 | Adapter / inspected completion endpoint | Local cancellation | Remote cancellation | Request status | Idempotency | Exact-attempt termination |
 | --- | --- | --- | --- | --- | --- |
 | [Ollama: POST /api/chat](https://docs.ollama.com/api/chat) | unknown | unsupported | unsupported | unsupported | unknown |
 | [oMLX: POST /v1/chat/completions](https://github.com/jundot/omlx/blob/main/README.md#api-compatibility) | unknown | unsupported | unsupported | unsupported | unknown |
+| [OpenAI: POST /v1/responses](https://developers.openai.com/api/reference/resources/responses/methods/create) | supported | unsupported | unsupported | unsupported | unknown |
 | [OpenAI: POST /v1/chat/completions](https://developers.openai.com/api/reference/resources/chat) | unknown | unsupported | unsupported | unsupported | unknown |
 | [Anthropic: POST /v1/messages](https://platform.claude.com/docs/en/api/messages/create) | unknown | unsupported | unsupported | unsupported | unknown |
 
 Each returned value has `evidence[name]` containing `endpoint`, `source`,
-`inspected_on` and `basis`. The local cancellation documentation is silent:
+`inspected_on` and `basis`. Except for the Responses
+API, the local cancellation documentation is silent:
 `RecoveryCall.cancel()` still cancels local work, but implementation behavior
 alone does not meet the amendment's documentation requirement for `supported`.
 The inspected endpoint references describe no remote cancel, in-flight status
 lookup or inference deduplication facility. OpenAI stored completions are
-completed output, and Responses cancellation and Batch APIs are separate
-endpoints. Model unload and aggregate activity are not exact-attempt evidence.
+completed output, and Batch APIs are separate endpoints. Responses cancellation and
+status lookup apply to background or stored responses, and Mojentic sends neither. Model unload and aggregate activity are not exact-attempt evidence.
 No local connection closure proves remote termination. These documentation
 decisions do not change retry admission or any completion operation support.
 Custom endpoint deployments have not been independently inspected; these
@@ -521,7 +524,12 @@ for its explicit decision. Ollama and oMLX continue requiring explicit admission
 for ambiguous local requests. Admission never confirms remote termination or
 idempotency. A cloud resend can incur another provider request and charge.
 
-OpenAI adapts temperature, token limits, reasoning effort and tool support before
+On the Responses API, each attempt sends identical bytes, native reasoning items included.
+Delivered text and tool fragments are semantic progress. Success requires the
+`response.completed` event. A refused or truncated reply is never retried.
+
+The rest of this section describes the legacy Chat Completions API
+(`api="chat_completions"`). It adapts temperature, token limits and tool support before
 encoding. Pydantic schemas use the SDK's public strict-schema conversion; the
 response content is validated into the requested model. Structured parsing retains
 the SDK requirement for strict function tools. A successful tool-only turn with
@@ -549,7 +557,8 @@ single-turn compatibility behavior and ignore the recovery policy.
 and `ChatSession.send`. Both SDK and recovery completions retain user and
 assistant history in its original order, including empty assistant content. System messages are joined
 with spaces into the separate `system` field; user images keep their existing
-serialization. First text-block response mapping is retained. A second
+serialization. The text blocks of a reply are joined, and its thinking text is in
+`thinking`. A second
 `ChatSession.send` includes the first assistant answer, and recovery retries
 freeze and resend the entire history without rebuilding it. It has no streaming
 implementation. Nonempty tools or an `object_model`, or a configured JSON output

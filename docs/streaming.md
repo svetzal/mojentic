@@ -142,7 +142,20 @@ stream = broker.generate_stream(
 
 ### For OpenAI
 
-The OpenAI implementation is more complex because tool arguments arrive incrementally:
+On the Responses API, which is the default, tool calls are available only when the
+stream completes:
+
+1. Text arrives and is yielded immediately
+2. Fragments of the tool arguments start the first-token clock, and are not yielded
+3. The complete tool calls come from the `response.completed` event, with the model's
+   encrypted reasoning
+4. The broker runs the tools and streams the next request
+
+A refused or truncated reply raises `IncompleteCompletionError` after its text. A stream
+that ends without its terminal event raises `IncompleteStreamError`. No tool runs in
+either case. See the [OpenAI guide](openai.md).
+
+On the legacy Chat Completions API, tool arguments arrive incrementally:
 
 1. Content chunks arrive and are yielded immediately
 2. Tool call chunks arrive piece-by-piece:
@@ -156,7 +169,7 @@ OpenAI and oMLX follow-up requests include every parallel tool call in the assis
 message. Each tool result keeps the matching call id, including when the id and
 arguments arrive in separate stream chunks. This also applies to ordinary tool turns.
 
-Example of OpenAI tool call streaming:
+Example of Chat Completions tool call streaming:
 ```
 Chunk 1: id='call_123', name='get_weather', arguments=''
 Chunk 2: arguments='{"'
@@ -373,7 +386,10 @@ unsupported and produce no dispatch timing.
 
 ### Completion rules
 
-- **OpenAI:** success requires `finish_reason: "stop"` and then `data: [DONE]`.
+- **OpenAI Responses:** success requires `response.completed` with a finish reason of
+  `stop`. `response.incomplete` and a refusal are `INCOMPLETE_COMPLETION` errors that
+  carry the evidence.
+- **OpenAI Chat Completions:** success requires `finish_reason: "stop"` and then `data: [DONE]`.
   `[DONE]` after any other finish reason (for example `length`) is an
   `INCOMPLETE_COMPLETION` error that carries the finish reason, usage and model.
   The request sets `stream_options: {"include_usage": true}` so usage is reported.
@@ -455,15 +471,14 @@ content before you use it. See [Requesting a response format](broker.md#requesti
 
 ### Model Compatibility
 
-OpenAI's streaming respects model capabilities. Reasoning models and some older models may not support streaming:
+The Responses API decides which models can stream, and an HTTP error is the answer for a
+model that cannot. With `api="chat_completions"`, the gateway checks its model registry first:
 
 ```python
 # The gateway will raise NotImplementedError if model doesn't support streaming
 try:
-    stream = broker.generate_stream(
-        messages=messages,
-        model="o1-preview"  # May not support streaming
-    )
+    for chunk in broker.generate_stream(messages=messages):
+        print(chunk, end="", flush=True)
 except NotImplementedError as e:
     print(f"Model doesn't support streaming: {e}")
 ```

@@ -20,6 +20,7 @@ At this layer we have:
   Note:
   - `OpenAIGateway` supports environment-variable defaults. If `api_key` is not provided, it uses `OPENAI_API_KEY`. If `base_url` is not provided, it uses `OPENAI_API_ENDPOINT`.
   - Explicit constructor arguments always take precedence over environment variables.
+  - It uses the Responses API. `api="chat_completions"` selects the legacy API. See the [OpenAI guide](openai.md).
 
 - [LLMGateway](#mojentic.llm.gateways.LLMGateway): This is the abstract class that all LLM adapters must inherit from. It
   provides a common interface and isolation point for interacting with LLMs.
@@ -248,6 +249,42 @@ print(result)
         group_by_category: false
 
 ::: mojentic.llm.gateways.models.LLMGatewayResponse
+    options:
+        show_root_heading: true
+        merge_init_into_class: false
+        group_by_category: false
+
+::: mojentic.llm.gateways.models.NativeItems
+    options:
+        show_root_heading: true
+        merge_init_into_class: false
+        group_by_category: false
+
+::: mojentic.llm.IncompleteCompletionError
+    options:
+        show_root_heading: true
+        merge_init_into_class: false
+        group_by_category: false
+
+::: mojentic.llm.LengthTerminationError
+    options:
+        show_root_heading: true
+        merge_init_into_class: false
+        group_by_category: false
+
+::: mojentic.llm.ProviderResponseError
+    options:
+        show_root_heading: true
+        merge_init_into_class: false
+        group_by_category: false
+
+::: mojentic.llm.InvalidResponseError
+    options:
+        show_root_heading: true
+        merge_init_into_class: false
+        group_by_category: false
+
+::: mojentic.llm.IncompleteStreamError
     options:
         show_root_heading: true
         merge_init_into_class: false

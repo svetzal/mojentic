@@ -40,8 +40,12 @@ The base class for all tracer events, extending the core `Event` class. All trac
 `model` stays the configured request model. The broker fills these fields for
 `generate`, `generate_response`, `generate_object` and `generate_stream_events`.
 Usage is never estimated from text length or a tokenizer, so unknown usage stays
-`None`. The existing `generate_stream` API keeps its previous tracing and does not
-carry this evidence.
+`None`. `generate_stream` carries this evidence for the OpenAI Responses API. For the
+other gateways it keeps its previous tracing and does not carry it.
+
+For `OpenAIGateway`, `metadata["api"]` is `"responses"` or `"chat_completions"` on each
+`LLMCallTracerEvent` and `LLMResponseTracerEvent`. Traces never contain the
+`native_items` of a message or a response.
 
 For `generate_stream_events`, the response event is recorded when the stream
 reaches its terminal event, success or failure. Its `content` is the content

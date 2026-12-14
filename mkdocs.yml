@@ -46,6 +46,7 @@ nav:
   - Home: index.md
   - Getting Started: get_started.md
   - Using LLMs: broker.md
+  - OpenAI: openai.md
   - Ollama Completion Recovery: transient_recovery.md
   - Layer 1 - Core:
     - Getting Started with Layer 1:
@@ -82,7 +83,7 @@ nav:
       - Intro: api_0.md
       - Layer 1: api_1.md
       - Layer 2: api_2.md
-      - OpenAI Gateway Infrastructure: openai_gateway_enhanced_infrastructure.md
+      - OpenAI Model Registry: openai_gateway_enhanced_infrastructure.md
   - Contributing:
       - Testing: testing.md
       - User Personas: personas.md
