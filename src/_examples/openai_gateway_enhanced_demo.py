@@ -1,7 +1,8 @@
 """
 Demonstration of the enhanced OpenAI gateway with model registry system.
 
-This script shows how the new infrastructure automatically handles parameter adaptation
+This script shows how the registry handles Chat Completions requests. Responses is the
+default API and does not use the registry. The infrastructure automatically handles parameter adaptation
 for reasoning models vs chat models, provides detailed logging, and offers better
 error handling.
 """
@@ -54,7 +55,7 @@ def demonstrate_parameter_adaptation():
     print("\n=== Parameter Adaptation Demonstration ===")
 
     # This would normally require an API key, but we're just showing the adaptation logic
-    gateway = OpenAIGateway("fake-key-for-demo")
+    gateway = OpenAIGateway("fake-key-for-demo", api="chat_completions")
 
     print("\n1. Reasoning model parameter adaptation (o4-mini):")
     original_args = {
@@ -95,7 +96,7 @@ def demonstrate_model_validation():
     """Demonstrate model parameter validation."""
     print("\n=== Model Validation Demonstration ===")
 
-    gateway = OpenAIGateway("fake-key-for-demo")
+    gateway = OpenAIGateway("fake-key-for-demo", api="chat_completions")
 
     print("\n1. Validating parameters for reasoning model:")
     args = {

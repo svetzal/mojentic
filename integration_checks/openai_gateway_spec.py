@@ -170,8 +170,13 @@ class DescribeOpenAIGatewayIntegration:
 
     class DescribeModelCharacterization:
         """
-        Tests for model characterization and parameter adaptation
+        Tests for model characterization and parameter adaptation, which apply to the
+        legacy Chat Completions API only
         """
+
+        @pytest.fixture
+        def openai_gateway(self, openai_api_key):
+            return OpenAIGateway(api_key=openai_api_key, api="chat_completions")
 
         def should_identify_reasoning_models(self, openai_gateway):
             """

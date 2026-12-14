@@ -2,6 +2,8 @@
 Audit script that probes OpenAI models for their actual capabilities
 and compares against our hardcoded model registry.
 
+The registry serves the legacy Chat Completions API only, so the probes use that API.
+
 Usage:
     OPENAI_API_KEY=sk-... python src/_examples/audit_openai_capabilities.py
     OPENAI_API_KEY=sk-... python src/_examples/audit_openai_capabilities.py --cheap

@@ -15,7 +15,8 @@ def check_model_characterization():
         print("OPENAI_API_KEY environment variable not set. Skipping actual API calls.")
         return
 
-    gateway = OpenAIGateway(api_key)
+    # The registry adapts parameters for Chat Completions only
+    gateway = OpenAIGateway(api_key, api="chat_completions")
 
     # Test messages for chat models
     chat_messages = [

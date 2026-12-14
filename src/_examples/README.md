@@ -61,6 +61,12 @@ Comprehensive demonstration of various broker features.
 python src/_examples/broker_examples.py
 ```
 
+#### `openai_responses_tools.py`
+Run a two-round tool call on the OpenAI Responses API, ordinary and streaming. This uses tokens on your account.
+```bash
+python src/_examples/openai_responses_tools.py gpt-6.2-sol
+```
+
 #### `streaming.py`
 Stream responses chunk-by-chunk with tool calling support.
 ```bash
