@@ -1,20 +1,53 @@
-import glob
 import os
 import re
+from collections.abc import Iterator
 
+from mojentic.llm.tools.glob_pattern import GlobPattern
 from mojentic.llm.tools.llm_tool import LLMTool
+from mojentic.llm.tools.sandbox_path import (
+    SandboxEntry,
+    is_within,
+    resolve_real_path,
+    walk_sandbox,
+)
 
 
 class FilesystemGateway:
+    """
+    Access to the files below a base path, the sandbox.
+
+    Every path is checked twice: as written, and after its links are followed. A path that
+    leaves the sandbox in either form raises ``ValueError``. Links that stay inside work.
+    The recursive methods skip links that lead outside, lead nowhere or form a cycle, and
+    visit each directory once.
+
+    Limits: the check and the use of a path are separate steps. Another process that can
+    change the sandbox can put a link there between them. A hard link to an outside file
+    looks like any other file. Where untrusted processes share the directory, use the
+    isolation of the operating system too.
+
+    Parameters
+    ----------
+    base_path : str
+        The directory that is the sandbox.
+    """
+
     def __init__(self, base_path: str):
         self.base_path = os.path.abspath(base_path)
 
     def _resolve_path(self, path: str) -> str:
-        """Resolve a path relative to the base path."""
-        # Ensure the path is within the sandbox
+        """
+        Resolve a path relative to the base path. It does not have to exist.
+
+        Returns the absolute path as written, with its links not replaced.
+        """
         resolved_path = os.path.abspath(os.path.join(self.base_path, path))
-        # Verify the path is within the sandbox
-        if os.path.commonpath([self.base_path, resolved_path]) != self.base_path:
+        if not (
+            is_within(self.base_path, resolved_path)
+            and is_within(
+                os.path.realpath(self.base_path), resolve_real_path(resolved_path)
+            )
+        ):
             raise ValueError(f"Path {path} attempts to escape the sandbox")
         return resolved_path
 
@@ -37,47 +70,66 @@ class FilesystemGateway:
 
     def list_all_files(self, path: str) -> list[str]:
         """List all files recursively in the given path."""
-        resolved_path = self._resolve_path(path)
-        all_files = []
+        return [self._relative(file.path) for file in self._walk_files(path)]
 
-        for root, _, files in os.walk(resolved_path):
-            for file in files:
-                full_path = os.path.join(root, file)
-                relative_path = os.path.relpath(full_path, self.base_path)
-                all_files.append(relative_path)
+    def _walk_files(self, path: str) -> Iterator[SandboxEntry]:
+        everywhere = frozenset([0])
+        return walk_sandbox(
+            self.base_path,
+            self._resolve_path(path),
+            everywhere,
+            lambda _states, entry: (not entry.is_dir, everywhere),
+        )
 
-        return all_files
+    def _relative(self, full_path: str) -> str:
+        return os.path.relpath(full_path, self.base_path)
 
     def find_files_by_glob(self, path: str, pattern: str) -> list[str]:
-        """Find files matching a glob pattern."""
-        resolved_path = self._resolve_path(path)
-        # Use glob to find files matching the pattern
-        matching_files = glob.glob(os.path.join(resolved_path, pattern), recursive=True)
+        """
+        Find files and directories matching a glob pattern.
 
-        # Convert to paths relative to base_path
-        relative_files = [
-            os.path.relpath(file, self.base_path) for file in matching_files
-        ]
-        return relative_files
+        The pattern has the meaning of ``glob.glob`` with ``recursive=True``.
+
+        Raises
+        ------
+        ValueError
+            If the pattern leads outside the sandbox, or has ``..`` after a wildcard.
+        """
+        glob = GlobPattern(pattern)
+        self._resolve_path(path)
+        start = self._resolve_path(os.path.join(path, glob.prefix))
+        if glob.is_literal:
+            found = (os.path.isdir if glob.dirs_only else os.path.exists)(start)
+            return [self._relative(start)] if found else []
+
+        matches = [start] if glob.matches_start() and os.path.isdir(start) else []
+        entries = walk_sandbox(
+            self.base_path,
+            start,
+            glob.start(),
+            lambda states, entry: glob.step(states, entry.name, entry.is_dir),
+        )
+        matches.extend(entry.path for entry in entries)
+        # The walk can meet a directory again for another part of the pattern.
+        return [self._relative(match) for match in dict.fromkeys(matches)]
 
     def find_files_containing(self, path: str, pattern: str) -> list[str]:
         """Find files containing text matching a regex pattern."""
-        resolved_path = self._resolve_path(path)
-        matching_files = []
         regex = re.compile(pattern)
+        matching_files = []
 
-        for root, _, files in os.walk(resolved_path):
-            for file in files:
-                full_path = os.path.join(root, file)
-                try:
-                    with open(full_path, "r", errors="ignore") as f:
-                        content = f.read()
-                        if regex.search(content):
-                            relative_path = os.path.relpath(full_path, self.base_path)
-                            matching_files.append(relative_path)
-                except (OSError, UnicodeDecodeError):
-                    # Skip files that can't be read as text
-                    pass
+        for file in self._walk_files(path):
+            # Opening a pipe or a device could wait forever.
+            if not os.path.isfile(file.path):
+                continue
+            try:
+                with open(file.path, "r", errors="ignore") as f:
+                    content = f.read()
+            except OSError:
+                # Skip files that can't be read as text
+                continue
+            if regex.search(content):
+                matching_files.append(self._relative(file.path))
 
         return matching_files
 

@@ -12,6 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `FilesystemGateway.read`, `write`, `find_lines_matching` and `edit_file_with_diff` refuse a
   file name that leaves the sandbox. Before, they checked only the directory. A file name with
   a folder that stays in the sandbox works as before.
+- `FilesystemGateway` and the file tools refuse a path whose links lead outside the sandbox,
+  also for new files and folders. Links that stay inside work.
+- `find_files_by_glob` refuses a pattern that leads outside the sandbox, and a pattern with
+  `..` after a wildcard. Other patterns keep their meaning. Its work no longer grows with
+  repeated `**` or with links that form a cycle.
+- `list_all_files`, `find_files_by_glob` and `find_files_containing` skip links that lead
+  outside, lead nowhere or form a cycle. They follow links to directories in the sandbox and
+  visit each directory once. `find_files_containing` reads regular files only.
 
 ## [4.0.0] - 2026-12-14
 
