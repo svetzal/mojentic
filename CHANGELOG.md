@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.0.1] - 2026-12-22
+
 ### Security
 
 - `FilesystemGateway.read`, `write`, `find_lines_matching` and `edit_file_with_diff` refuse a
