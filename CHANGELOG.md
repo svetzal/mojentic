@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `list_all_files`, `find_files_by_glob` and `find_files_containing` skip links that lead
   outside, lead nowhere or form a cycle. They follow links to directories in the sandbox and
   visit each directory once. `find_files_containing` reads regular files only.
+- `find_files_containing` and `find_lines_matching` have a time limit for their regular
+  expression. A search that passes it raises `TimeoutError`, which the tools return as an
+  error. The default is 1 second. Set the new `match_timeout` argument of
+  `FilesystemGateway` to change it. The matching runs in a helper process with the standard
+  `re` module, so the pattern syntax is the same. It needs `sys.executable` to be a Python
+  interpreter. A frozen application can pass its own `start_pattern_engine`.
 
 ## [4.0.0] - 2026-12-14
 

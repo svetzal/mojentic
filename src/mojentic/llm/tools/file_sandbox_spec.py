@@ -4,7 +4,12 @@ import os
 
 import pytest
 
-from mojentic.llm.tools.file_manager import CreateDirectoryTool, FilesystemGateway
+from mojentic.llm.tools.file_manager import (
+    CreateDirectoryTool,
+    FilesystemGateway,
+    FindFilesContainingTool,
+    FindLinesMatchingTool,
+)
 
 DIFF = "@@ -1,1 +1,1 @@\n-secret\n+changed"
 
@@ -28,8 +33,8 @@ def outside(tmp_path):
 
 
 @pytest.fixture
-def gateway(base):
-    return FilesystemGateway(str(base))
+def gateway(base, in_process_engine):
+    return FilesystemGateway(str(base), start_pattern_engine=in_process_engine)
 
 
 @pytest.fixture(params=["read", "write", "find_lines_matching", "edit_file_with_diff"])
@@ -239,3 +244,86 @@ class DescribeGlobs:
         (base / "a.txt").write_text("")
 
         assert FilesystemGateway(str(base)).find_files_by_glob("", "*") == ["a.txt"]
+
+
+class HangingEngine:
+    """Compiles a pattern, and then passes every time limit as an endless match does."""
+
+    def __init__(self):
+        self.timeouts = []
+        self.closed = False
+
+    def ask(self, request, timeout):
+        self.timeouts.append(timeout)
+        if "texts" in request:
+            raise TimeoutError
+        return {}
+
+    def close(self):
+        self.closed = True
+
+
+class DescribePatternSearches:
+    @pytest.fixture
+    def engine(self):
+        return HangingEngine()
+
+    @pytest.fixture
+    def slow_gateway(self, base, engine):
+        return FilesystemGateway(
+            str(base), match_timeout=2.5, start_pattern_engine=lambda: engine
+        )
+
+    @pytest.mark.parametrize(
+        "method,args",
+        [
+            ("find_files_containing", ("",)),
+            ("find_lines_matching", ("sub", "inside.txt")),
+        ],
+    )
+    def should_stop_a_search_at_the_limit_of_the_gateway(
+        self, slow_gateway, engine, method, args
+    ):
+        with pytest.raises(TimeoutError, match=r"longer than 2\.5 seconds"):
+            getattr(slow_gateway, method)(*args, "^(a+)+$")
+
+        assert engine.timeouts[0] == 2.5
+        assert engine.closed
+
+    @pytest.mark.parametrize(
+        "tool_class,path",
+        [(FindFilesContainingTool, "."), (FindLinesMatchingTool, "sub/inside.txt")],
+    )
+    def should_report_the_limit_to_the_model(self, slow_gateway, tool_class, path):
+        result = tool_class(slow_gateway).run(path, "^(a+)+$")
+
+        assert result == (
+            "Error: Pattern matching took longer than 2.5 seconds and was stopped. "
+            "Use a simpler pattern."
+        )
+
+    @pytest.mark.parametrize(
+        "tool_class,path",
+        [(FindFilesContainingTool, "."), (FindLinesMatchingTool, "sub/inside.txt")],
+    )
+    def should_report_an_invalid_pattern_to_the_model(
+        self, base, in_process_engine, tool_class, path
+    ):
+        gateway = FilesystemGateway(str(base), start_pattern_engine=in_process_engine)
+
+        result = tool_class(gateway).run(path, "a(b")
+
+        assert result.startswith("Error: Invalid regex pattern 'a(b': missing )")
+
+    def should_find_files_across_batches_of_text(self, base, in_process_engine):
+        gateway = FilesystemGateway(str(base), start_pattern_engine=in_process_engine)
+        for name in "abc":
+            (base / f"{name}.txt").write_text("y" * 600_000 + name)
+
+        found = gateway.find_files_containing("", "y[ac]$")
+
+        assert sorted(found) == ["a.txt", "c.txt"]
+
+    def should_refuse_a_limit_that_is_not_positive(self, base):
+        with pytest.raises(ValueError, match="time limit"):
+            FilesystemGateway(str(base), match_timeout=0)

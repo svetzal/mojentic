@@ -1,15 +1,24 @@
 import os
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator
 
 from mojentic.llm.tools.glob_pattern import GlobPattern
 from mojentic.llm.tools.llm_tool import LLMTool
+from mojentic.llm.tools.pattern_process import PatternProcess
 from mojentic.llm.tools.sandbox_path import (
     SandboxEntry,
     is_within,
     resolve_real_path,
     walk_sandbox,
 )
+from mojentic.llm.tools.time_limited_matcher import (
+    PatternEngine,
+    TimeLimitedMatcher,
+    check_time_limit,
+)
+
+# The amount of text that a content search matches in one step, in characters.
+_SEARCH_BATCH_LENGTH = 1_000_000
 
 
 class FilesystemGateway:
@@ -21,6 +30,9 @@ class FilesystemGateway:
     The recursive methods skip links that lead outside, lead nowhere or form a cycle, and
     visit each directory once.
 
+    Patterns can come from a model, so a regular expression runs in a helper process with a
+    time limit. See ``match_timeout``.
+
     Limits: the check and the use of a path are separate steps. Another process that can
     change the sandbox can put a link there between them. A hard link to an outside file
     looks like any other file. Where untrusted processes share the directory, use the
@@ -30,10 +42,31 @@ class FilesystemGateway:
     ----------
     base_path : str
         The directory that is the sandbox.
+    match_timeout : float
+        The longest time in seconds that one search can spend on its regular expression. A
+        search that takes longer raises ``TimeoutError``. The time to read files and to
+        start the helper process does not count.
+    start_pattern_engine : Callable[[], PatternEngine], optional
+        Starts what matches regular expressions, in place of a helper process. For an
+        application that has no Python interpreter to run one, such as a frozen one.
     """
 
-    def __init__(self, base_path: str):
+    def __init__(
+        self,
+        base_path: str,
+        match_timeout: float = 1.0,
+        *,
+        start_pattern_engine: Callable[[], PatternEngine] = PatternProcess,
+    ):
+        check_time_limit(match_timeout)
         self.base_path = os.path.abspath(base_path)
+        self._match_timeout = match_timeout
+        self._start_pattern_engine = start_pattern_engine
+
+    def _matcher_for(self, pattern: str) -> TimeLimitedMatcher:
+        return TimeLimitedMatcher(
+            pattern, self._match_timeout, start_engine=self._start_pattern_engine
+        )
 
     def _resolve_path(self, path: str) -> str:
         """
@@ -114,44 +147,84 @@ class FilesystemGateway:
         return [self._relative(match) for match in dict.fromkeys(matches)]
 
     def find_files_containing(self, path: str, pattern: str) -> list[str]:
-        """Find files containing text matching a regex pattern."""
-        regex = re.compile(pattern)
-        matching_files = []
+        """
+        Find files containing text matching a regex pattern.
 
-        for file in self._walk_files(path):
-            # Opening a pipe or a device could wait forever.
-            if not os.path.isfile(file.path):
-                continue
-            try:
-                with open(file.path, "r", errors="ignore") as f:
-                    content = f.read()
-            except OSError:
-                # Skip files that can't be read as text
-                continue
-            if regex.search(content):
-                matching_files.append(self._relative(file.path))
+        Raises
+        ------
+        re.error
+            If the pattern is not valid.
+        TimeoutError
+            If the matching passes the time limit.
+        """
+        files = self._walk_files(path)
+        with self._matcher_for(pattern) as matcher:
+            return [
+                self._relative(file_path)
+                for batch in self._read_in_batches(files)
+                for file_path, matches in zip(
+                    batch, matcher.match(list(batch.values()))
+                )
+                if matches
+            ]
 
-        return matching_files
+    def _read_in_batches(self, files: Iterable[SandboxEntry]) -> Iterator[dict]:
+        """Give text by path: one step per file is slow, and all at once is large."""
+        batch = {}
+        length = 0
+        for file in files:
+            content = self._read_if_possible(file.path)
+            if content is None:
+                continue
+            batch[file.path] = content
+            length += len(content)
+            if length >= _SEARCH_BATCH_LENGTH:
+                yield batch
+                batch = {}
+                length = 0
+        if batch:
+            yield batch
+
+    def _read_if_possible(self, full_path: str) -> str | None:
+        # Opening a pipe or a device could wait forever.
+        if not os.path.isfile(full_path):
+            return None
+        try:
+            with open(full_path, "r", errors="ignore") as f:
+                return f.read()
+        except OSError:
+            return None
 
     def find_lines_matching(
         self, path: str, file_name: str, pattern: str
     ) -> list[dict]:
-        """Find all lines in a file matching a regex pattern."""
+        """
+        Find all lines in a file matching a regex pattern.
+
+        Raises
+        ------
+        ValueError
+            If the path leaves the sandbox or the file cannot be read.
+        re.error
+            If the pattern is not valid.
+        TimeoutError
+            If the matching passes the time limit.
+        """
         file_path = self._resolve_file(path, file_name)
-        matching_lines = []
-        regex = re.compile(pattern)
+        with self._matcher_for(pattern) as matcher:
+            try:
+                with open(file_path, "r", errors="ignore") as f:
+                    lines = f.readlines()
+            except OSError as e:
+                raise ValueError(f"Error reading file {file_name}: {e!s}")
 
-        try:
-            with open(file_path, "r", errors="ignore") as f:
-                for i, line in enumerate(f, 1):
-                    if regex.search(line):
-                        matching_lines.append(
-                            {"line_number": i, "content": line.rstrip("\n")}
-                        )
-        except (OSError, UnicodeDecodeError) as e:
-            raise ValueError(f"Error reading file {file_name}: {e!s}")
-
-        return matching_lines
+            return [
+                {"line_number": number, "content": line.rstrip("\n")}
+                for number, (line, matches) in enumerate(
+                    zip(lines, matcher.match(lines)), 1
+                )
+                if matches
+            ]
 
     def edit_file_with_diff(self, path: str, file_name: str, diff: str) -> str:
         """Edit a file by applying a diff to it."""
@@ -614,7 +687,7 @@ class FindFilesContainingTool(LLMTool):
     def run(self, path: str, pattern: str) -> list[str]:
         try:
             return self.fs.find_files_containing(path, pattern)
-        except ValueError as e:
+        except (ValueError, TimeoutError) as e:
             return f"Error: {e!s}"
         except FileNotFoundError:
             return f"Error: Directory '{path}' not found"
@@ -675,7 +748,7 @@ class FindLinesMatchingTool(LLMTool):
             # Split the path into directory and filename
             directory, file_name = os.path.split(path)
             return self.fs.find_lines_matching(directory, file_name, pattern)
-        except ValueError as e:
+        except (ValueError, TimeoutError) as e:
             return f"Error: {e!s}"
         except FileNotFoundError:
             return f"Error: File '{path}' not found"

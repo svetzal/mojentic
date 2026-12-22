@@ -28,9 +28,9 @@ def temp_dir():
 
 
 @pytest.fixture
-def fs_gateway(temp_dir):
+def fs_gateway(temp_dir, in_process_engine):
     """Create a FilesystemGateway with a temporary directory."""
-    return FilesystemGateway(base_path=temp_dir)
+    return FilesystemGateway(base_path=temp_dir, start_pattern_engine=in_process_engine)
 
 
 @pytest.fixture
@@ -569,14 +569,13 @@ class DescribeFindFilesByGlobTool:
 
 
 class DescribeFindFilesContainingTool:
-    def should_find_files_containing_pattern(self, setup_test_files):
+    def should_find_files_containing_pattern(self, fs_gateway, setup_test_files):
         """
         Given a FindFilesContainingTool
         When running with a regex pattern
         Then it should return files containing text matching the pattern
         """
-        fs = FilesystemGateway(base_path=setup_test_files)
-        tool = FindFilesContainingTool(fs)
+        tool = FindFilesContainingTool(fs_gateway)
         result = tool.run(path="", pattern="Hello")
         assert result == ["test2.py"]
 
@@ -596,14 +595,13 @@ class DescribeFindFilesContainingTool:
 
 
 class DescribeFindLinesMatchingTool:
-    def should_find_lines_matching_pattern(self, setup_test_files):
+    def should_find_lines_matching_pattern(self, fs_gateway, setup_test_files):
         """
         Given a FindLinesMatchingTool
         When running with a path and regex pattern
         Then it should return lines matching the pattern with line numbers
         """
-        fs = FilesystemGateway(base_path=setup_test_files)
-        tool = FindLinesMatchingTool(fs)
+        tool = FindLinesMatchingTool(fs_gateway)
         result = tool.run(path="test1.txt", pattern="multiple")
         assert result == [{"line_number": 2, "content": "It has multiple lines"}]
 
