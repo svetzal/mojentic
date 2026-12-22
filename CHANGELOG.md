@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- `FilesystemGateway.read`, `write`, `find_lines_matching` and `edit_file_with_diff` refuse a
+  file name that leaves the sandbox. Before, they checked only the directory. A file name with
+  a folder that stays in the sandbox works as before.
+
 ## [4.0.0] - 2026-12-14
 
 ### Breaking changes and migration

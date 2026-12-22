@@ -18,6 +18,11 @@ class FilesystemGateway:
             raise ValueError(f"Path {path} attempts to escape the sandbox")
         return resolved_path
 
+    def _resolve_file(self, path: str, file_name: str) -> str:
+        """Resolve a file in a directory. Both must stay within the sandbox."""
+        self._resolve_path(path)
+        return self._resolve_path(os.path.join(path, file_name))
+
     def ls(self, path: str) -> list[str]:
         resolved_path = self._resolve_path(path)
         files = os.listdir(resolved_path)
@@ -80,8 +85,7 @@ class FilesystemGateway:
         self, path: str, file_name: str, pattern: str
     ) -> list[dict]:
         """Find all lines in a file matching a regex pattern."""
-        resolved_path = self._resolve_path(path)
-        file_path = os.path.join(resolved_path, file_name)
+        file_path = self._resolve_file(path, file_name)
         matching_lines = []
         regex = re.compile(pattern)
 
@@ -99,8 +103,7 @@ class FilesystemGateway:
 
     def edit_file_with_diff(self, path: str, file_name: str, diff: str) -> str:
         """Edit a file by applying a diff to it."""
-        resolved_path = self._resolve_path(path)
-        file_path = os.path.join(resolved_path, file_name)
+        file_path = self._resolve_file(path, file_name)
 
         try:
             # Read the original content
@@ -240,13 +243,11 @@ class FilesystemGateway:
         return -1
 
     def read(self, path: str, file_name: str) -> str:
-        resolved_path = self._resolve_path(path)
-        with open(os.path.join(resolved_path, file_name), "r") as f:
+        with open(self._resolve_file(path, file_name), "r") as f:
             return f.read()
 
     def write(self, path: str, file_name: str, content: str) -> None:
-        resolved_path = self._resolve_path(path)
-        with open(os.path.join(resolved_path, file_name), "w") as f:
+        with open(self._resolve_file(path, file_name), "w") as f:
             f.write(content)
 
 
